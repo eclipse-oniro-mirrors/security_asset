@@ -16,6 +16,7 @@
 #ifndef SAF_ASSET_NAPI_COMMON_H
 #define SAF_ASSET_NAPI_COMMON_H
 
+#include <cstdint>
 #include <vector>
 
 #include "napi/native_api.h"
@@ -187,7 +188,7 @@ napi_status NapiGetProperty(const napi_env env, napi_value object,
     SAF::TaskIdentity &taskIdentity);
 
 napi_status NapiGetProperty(const napi_env env, napi_value object,
-    std::vector<int32_t> &values);
+    std::vector<uint8_t> &values);
 
 napi_status NapiGetProperty(const napi_env env, napi_value object,
     std::vector<std::string> &values);

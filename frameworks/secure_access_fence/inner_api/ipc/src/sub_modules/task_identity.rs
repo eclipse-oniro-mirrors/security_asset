@@ -61,10 +61,10 @@ pub fn serialize_task_identity(identity: &TaskIdentity, parcel: &mut MsgParcel) 
 /// Maximum value for a u8 byte (255).
 const U8_MAX: i32 = 255;
 
-/// Deserialize an i32 list carrying raw bytes (authToken / challenge) from MsgParcel.
-/// Matches the IDL codegen wire format for `List<int>`:
-/// [i32 count][count x 4-byte int32 elements], each value in u8 range (0~255).
-/// Values outside this range are rejected.
+/// Deserialize a byte array (authToken) from MsgParcel.
+/// Matches the IDL codegen wire format for `unsigned char[]` (same layout as `List<int>`):
+/// [i32 count][count x 4-byte elements], because Parcel::WriteUint8/WriteInt32 pad every
+/// scalar to 4 bytes. Each value must be in u8 range (0~255); values outside are rejected.
 pub fn deserialize_i32_u8_list(parcel: &mut MsgParcel) -> Result<Vec<u8>> {
     let count = parcel.read::<i32>().map_err(ipc_err_handle)?;
     if count < 0 || count as u32 > crate::MAX_VEC_CAPACITY {
@@ -89,11 +89,10 @@ pub fn deserialize_i32_u8_list(parcel: &mut MsgParcel) -> Result<Vec<u8>> {
     Ok(vec)
 }
 
-/// Serialize raw bytes as an i32 list to MsgParcel (for reply).
-/// Matches the IDL codegen wire format for `List<int>`:
-/// [i32 count][count x 4-byte int32 elements] (the IDL-generated proxy writes each
-/// element via WriteUint8/WriteInt32 which pads every scalar to 4 bytes; the packed
-/// WriteUInt8Vector format is NOT what the IDL-generated code emits).
+/// Serialize raw bytes to MsgParcel (for reply).
+/// Matches the IDL codegen wire format for `unsigned char[]` (same layout as `List<int>`):
+/// [i32 count][count x 4-byte elements] because WriteUint8/WriteInt32 pad every scalar to
+/// 4 bytes; the packed WriteUInt8Vector format is NOT what the IDL-generated code emits.
 pub fn serialize_u8_list(bytes: &[u8], parcel: &mut MsgParcel) -> Result<()> {
     let count = i32::try_from(bytes.len()).map_err(|_| {
         macros_lib::log_and_into_saf_error!(ErrCode::InvalidArrayLen,

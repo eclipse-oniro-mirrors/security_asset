@@ -201,7 +201,7 @@ static TaskIdentityInfo MakeDelayedInfo(const std::string &taskId, int32_t expir
 }
 
 static TaskIdentityInfo MakeHighRiskInfo(const std::string &taskId, int32_t expireTime,
-    const std::vector<int32_t> &authToken)
+    const std::vector<uint8_t> &authToken)
 {
     TaskIdentityInfo info = {};
     info.taskId = taskId;
@@ -500,7 +500,7 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_013, Test
 {
     TaskIdentityInfo info = MakeLowRiskInfo("challenge_test_001", 3600);
 
-    std::vector<int32_t> challenge;
+    std::vector<uint8_t> challenge;
     int32_t result = SafAgentFence::GenerateTaskChallenge(info, challenge);
     EXPECT_EQ(result, SAF_SUCCESS);
     EXPECT_EQ(challenge.size(), 32u);
@@ -563,7 +563,7 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_015, Test
  */
 HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_016, TestSize.Level0)
 {
-    std::vector<int32_t> authToken = {0x48, 0x65, 0x6C, 0x6C, 0x6F};
+    std::vector<uint8_t> authToken = {0x48, 0x65, 0x6C, 0x6C, 0x6F};
     TaskIdentityInfo info = MakeHighRiskInfo("high_risk_no_challenge", 3600, authToken);
 
     TaskIdentity identity;
@@ -588,10 +588,10 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_016, Test
  */
 HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_017, TestSize.Level0)
 {
-    std::vector<int32_t> authToken = {0x48, 0x65, 0x6C, 0x6C, 0x6F};
+    std::vector<uint8_t> authToken = {0x48, 0x65, 0x6C, 0x6C, 0x6F};
     TaskIdentityInfo info = MakeHighRiskInfo("high_risk_challenge", 3600, authToken);
 
-    std::vector<int32_t> challenge;
+    std::vector<uint8_t> challenge;
     int32_t chResult = SafAgentFence::GenerateTaskChallenge(info, challenge);
     EXPECT_EQ(chResult, SAF_SUCCESS);
     EXPECT_EQ(challenge.size(), 32u);
@@ -731,11 +731,11 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_022, Test
  */
 HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_023, TestSize.Level0)
 {
-    std::vector<int32_t> scheduledToken = {0x53, 0x43, 0x48, 0x45, 0x44};
+    std::vector<uint8_t> scheduledToken = {0x53, 0x43, 0x48, 0x45, 0x44};
     TaskIdentityInfo info = MakeDelayedInfo("delayed_scheduled_001", -1);
     info.authToken = scheduledToken;
 
-    std::vector<int32_t> challenge;
+    std::vector<uint8_t> challenge;
     int32_t chResult = SafAgentFence::GenerateTaskChallenge(info, challenge);
     EXPECT_EQ(chResult, SAF_SUCCESS);
     EXPECT_EQ(challenge.size(), 32u);
@@ -769,11 +769,11 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_023, Test
  */
 HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_024, TestSize.Level0)
 {
-    std::vector<int32_t> scheduledToken = {0x53, 0x43, 0x48, 0x45, 0x44};
+    std::vector<uint8_t> scheduledToken = {0x53, 0x43, 0x48, 0x45, 0x44};
     TaskIdentityInfo info = MakeDelayedInfo("delayed_scheduled_002", -1);
     info.authToken = scheduledToken;
 
-    std::vector<int32_t> challenge;
+    std::vector<uint8_t> challenge;
     int32_t chResult = SafAgentFence::GenerateTaskChallenge(info, challenge);
     EXPECT_EQ(chResult, SAF_SUCCESS);
 
@@ -820,7 +820,7 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_024, Test
  */
 HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_025, TestSize.Level0)
 {
-    std::vector<int32_t> scheduledToken = {0x53, 0x43, 0x48, 0x45, 0x44};
+    std::vector<uint8_t> scheduledToken = {0x53, 0x43, 0x48, 0x45, 0x44};
     TaskIdentityInfo info = MakeDelayedInfo("delayed_no_challenge_025", -1);
     info.authToken = scheduledToken;
 
