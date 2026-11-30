@@ -28,6 +28,7 @@ use asset_db_operator::{
 };
 
 use crate::operations::common::check_group_validity;
+use crate::operations::old_appid_query::find_old_calling_info;
 
 const OPTIONAL_ATTRS: [Tag; 1] = [Tag::AuthValidityPeriod];
 const DEFAULT_AUTH_VALIDITY_IN_SECS: u32 = 60;
@@ -86,7 +87,15 @@ pub(crate) fn pre_query(calling_info: &CallingInfo, query: &AssetMap) -> Result<
     }
     db_data.entry(column::AUTH_TYPE).or_insert(Value::Number(AuthType::Any as u32));
 
-    let (access_type, require_password_set) = query_key_attrs(calling_info, &db_data, query)
+    let key_result = query_key_attrs(calling_info, &db_data, query);
+    if let Err(e) = &key_result {
+        if e.code == ErrCode::NotFound {
+            // Only report the fault event when the data may belong to an old app id of the
+            // caller. The pre query logic is not changed here.
+            let _ = find_old_calling_info(calling_info, query, e, "pre_query_by_old_app_id");
+        }
+    }
+    let (access_type, require_password_set) = key_result
         .map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
     let valid_time = match query.get(&Tag::AuthValidityPeriod) {
         Some(Value::Number(num)) => *num,

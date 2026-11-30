@@ -31,6 +31,7 @@ mod operation_update;
 mod operation_batch_add;
 mod operation_batch_remove;
 mod operation_batch_update;
+mod old_appid_query;
 
 pub(crate) use operation_add::add;
 pub(crate) use operation_post_query::post_query;

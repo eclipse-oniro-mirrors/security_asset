@@ -69,6 +69,8 @@ int32_t GetUninstallGroups(int32_t userId, ConstAssetBlob *developerId, MutAsset
 
 int32_t GetCallingHapGroups(uint64_t uid, MutAssetBlobArrayChangeable *groupIds, Asset_Blob *developerId);
 
+int32_t IsDataOwnerInOldAppIds(uint64_t uid, int32_t userId, ConstAssetBlob *dataOwner, bool *matched);
+
 const char *GetCeUpgradeInfo();
 
 int32_t IsDbInCeRemoveList(const char *db_name, bool *is_in_list);
