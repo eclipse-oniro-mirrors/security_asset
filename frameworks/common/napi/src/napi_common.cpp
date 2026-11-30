@@ -325,11 +325,10 @@ napi_status ValidateTaskIdentityInfo(const napi_env env, const SAF::TaskIdentity
     return napi_ok;
 }
 
-/// Parses a JS value as a byte array (Uint8Array or ArrayBuffer) or a JS number array
-/// into vector<int32_t>. Each byte (0~255) is stored as one int32_t element, matching
-/// the IDL List<int> type used for authToken / challenge transport. Values are always
+/// Parses a JS value as a byte array (Uint8Array or ArrayBuffer) into vector<uint8_t>.
+/// Matches the IDL unsigned char[] type used for authToken transport. Values are always
 /// 0~255 (u8 range), validated in ValidateTaskIdentityInfo and Rust validator.
-napi_status NapiGetProperty(const napi_env env, napi_value object, std::vector<int32_t> &values)
+napi_status NapiGetProperty(const napi_env env, napi_value object, std::vector<uint8_t> &values)
 {
     NAPI_RETURN_IF_VALUE_UNDEFINED(env, object);
     bool isTypedArray = false;
@@ -350,7 +349,7 @@ napi_status NapiGetProperty(const napi_env env, napi_value object, std::vector<i
         }
         const uint8_t *bytes = static_cast<const uint8_t *>(data);
         for (size_t i = 0; i < length; ++i) {
-            values.push_back(static_cast<int32_t>(bytes[i]));
+            values.push_back(bytes[i]);
         }
         return napi_ok;
     }
@@ -365,7 +364,7 @@ napi_status NapiGetProperty(const napi_env env, napi_value object, std::vector<i
         }
         const uint8_t *bytes = static_cast<const uint8_t *>(data);
         for (size_t i = 0; i < length; ++i) {
-            values.push_back(static_cast<int32_t>(bytes[i]));
+            values.push_back(bytes[i]);
         }
         return napi_ok;
     }
