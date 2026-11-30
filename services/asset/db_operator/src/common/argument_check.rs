@@ -129,6 +129,14 @@ fn check_user_id(tag: &Tag, value: &Value) -> Result<()> {
     }
 }
 
+/// Check the user id attribute if it exists.
+pub fn check_user_id_attr(attrs: &AssetMap) -> Result<()> {
+    match attrs.get(&Tag::UserId) {
+        Some(value) => check_user_id(&Tag::UserId, value),
+        None => Ok(()),
+    }
+}
+
 fn check_data_value(tag: &Tag, value: &Value) -> Result<()> {
     match tag {
         Tag::Secret => check_array_size(tag, value, MIN_ARRAY_SIZE, MAX_SECRET_SIZE),
