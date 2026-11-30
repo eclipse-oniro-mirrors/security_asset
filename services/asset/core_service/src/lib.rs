@@ -543,10 +543,11 @@ macro_rules! execute {
         let func_name = macros_lib::hisysevent::function!();
         let start = Instant::now();
         let _trace = TraceScope::trace(func_name);
-        // Validate the explicit user id before creating the user DE directory.
-        check_user_id_attr($first_arg)?;
-        // Create de database directory if not exists.
-        create_user_de_dir($calling_info.user_id())?;
+        // Only create the user DE directory when the explicit user id is valid.
+        // Keep going on validation failure so the operation returns its original error.
+        if check_user_id_attr($first_arg).is_ok() {
+            create_user_de_dir($calling_info.user_id())?;
+        }
         let ce_upgrade_info = get_ce_upgrade_info();
         if ce_upgrade_info == $calling_info.owner_info() {
             let _rwlock = UPGRADE_CE_MUTEX.read().unwrap();
@@ -560,10 +561,11 @@ macro_rules! execute {
         let func_name = macros_lib::hisysevent::function!();
         let start = Instant::now();
         let _trace = TraceScope::trace(func_name);
-        // Validate the explicit user id before creating the user DE directory.
-        check_user_id_attr($first_arg)?;
-        // Create de database directory if not exists.
-        create_user_de_dir($calling_info.user_id())?;
+        // Only create the user DE directory when the explicit user id is valid.
+        // Keep going on validation failure so the operation returns its original error.
+        if check_user_id_attr($first_arg).is_ok() {
+            create_user_de_dir($calling_info.user_id())?;
+        }
         let ce_upgrade_info = get_ce_upgrade_info();
         if ce_upgrade_info == $calling_info.owner_info() {
             let _rwlock = UPGRADE_CE_MUTEX.read().unwrap();
@@ -581,10 +583,11 @@ macro_rules! execute_batch {
         let func_name = macros_lib::hisysevent::function!();
         let start = Instant::now();
         let _trace = TraceScope::trace(func_name);
-        // Validate the explicit user id before creating the user DE directory.
-        check_user_id_attr_batch($first_arg)?;
-        // Create de database directory if not exists.
-        create_user_de_dir($calling_info.user_id())?;
+        // Only create the user DE directory when the explicit user id is valid.
+        // Keep going on validation failure so the operation returns its original error.
+        if check_user_id_attr_batch($first_arg).is_ok() {
+            create_user_de_dir($calling_info.user_id())?;
+        }
         let ce_upgrade_info = get_ce_upgrade_info();
         if ce_upgrade_info == $calling_info.owner_info() {
             let _rwlock = UPGRADE_CE_MUTEX.read().unwrap();
@@ -598,10 +601,11 @@ macro_rules! execute_batch {
         let func_name = macros_lib::hisysevent::function!();
         let start = Instant::now();
         let _trace = TraceScope::trace(func_name);
-        // Validate the explicit user id before creating the user DE directory.
-        check_user_id_attr_batch($first_arg)?;
-        // Create de database directory if not exists.
-        create_user_de_dir($calling_info.user_id())?;
+        // Only create the user DE directory when the explicit user id is valid.
+        // Keep going on validation failure so the operation returns its original error.
+        if check_user_id_attr_batch($first_arg).is_ok() {
+            create_user_de_dir($calling_info.user_id())?;
+        }
         let ce_upgrade_info = get_ce_upgrade_info();
         if ce_upgrade_info == $calling_info.owner_info() {
             let _rwlock = UPGRADE_CE_MUTEX.read().unwrap();
