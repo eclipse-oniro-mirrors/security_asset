@@ -53,7 +53,12 @@ impl TaskIdentityKeys {
 pub const MAX_PATH_SEGMENT_LEN: usize = 256;
 /// Max auth token size in bytes (DoS prevention).
 pub const MAX_AUTH_TOKEN_SIZE: usize = 1024;
-/// Max allowable duration in milliseconds (24 hours, per IAM constraint).
+/// No-limit sentinel for allowable duration, mapped to IAM INFINITE_DURATION at the FFI boundary.
+pub const NO_LIMIT_ALLOWABLE_DURATION: i32 = -1;
+/// IAM InnerKit "no time limit" sentinel (IAM INFINITE_DURATION = u64::MAX).
+/// Keep in sync with IAM_INFINITE_DURATION_MS in cxx/inc/iam_verify_wrapper.h.
+pub const IAM_INFINITE_DURATION_MS: u64 = u64::MAX;
+/// Max allowable duration in milliseconds (24 hours; asset-side policy, IAM itself accepts longer values and no limit).
 pub const MAX_ALLOWABLE_DURATION: i32 = 86_400_000;
 /// Default allowable duration in milliseconds (when not provided, i.e., 0).
 pub const DEFAULT_ALLOWABLE_DURATION: i32 = 86_400_000;

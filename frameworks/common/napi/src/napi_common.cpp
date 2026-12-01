@@ -140,6 +140,12 @@ namespace {
         }
     }
 
+    bool IsValidAllowableDuration(int32_t duration)
+    {
+        return duration == NO_LIMIT_ALLOWABLE_DURATION ||
+            (duration > 0 && duration <= MAX_ALLOWABLE_DURATION);
+    }
+
     int32_t GetPermissionStatus(const int32_t permissionStatus, SAF::PermissionStatus& safPermissionStatus)
     {
         switch (static_cast<SAF::PermissionStatus>(permissionStatus)) {
@@ -297,9 +303,9 @@ napi_status NapiGetProperty(const napi_env env, napi_value object, SAF::TaskIden
         NAPI_CALL_RETURN_ERR(env, NapiGetProperty(env, propValue, taskIdentityInfo.allowableDuration));
         if (taskIdentityInfo.allowableDuration == 0) {
             taskIdentityInfo.allowableDuration = DEFAULT_ALLOWABLE_DURATION;
-        } else if (taskIdentityInfo.allowableDuration < 0 ||
-                   taskIdentityInfo.allowableDuration > MAX_ALLOWABLE_DURATION) {
-            NAPI_THROW_RETURN_ERR(env, true, INVALID_PARAMETER, "allowableDuration must be in (0, 86400000] ms");
+        } else if (!IsValidAllowableDuration(taskIdentityInfo.allowableDuration)) {
+            NAPI_THROW_RETURN_ERR(env, true, INVALID_PARAMETER,
+                "allowableDuration must be -1 (no limit) or in (0, 86400000] ms");
         }
     }
     if (napi_get_named_property(env, object, TaskIdentityKeys::AUTH_TOKEN, &propValue) == napi_ok) {

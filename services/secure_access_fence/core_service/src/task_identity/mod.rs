@@ -35,9 +35,11 @@ use crate::ticket_operation::{
 };
 use constants::{
     CHALLENGE_SIZE, COMBINED_CHALLENGE_SIZE, MS_PER_SEC, MAX_TASK_ATTRIBUTES_SIZE,
-    INITIAL_WAKE_UP_FILE_PREFIX, INITIAL_WAKE_UP_FILENAME_DOMAIN,
+    INITIAL_WAKE_UP_FILE_PREFIX, INITIAL_WAKE_UP_FILENAME_DOMAIN, NO_LIMIT_ALLOWABLE_DURATION,
+    DEFAULT_ALLOWABLE_DURATION, IAM_INFINITE_DURATION_MS,
 };
 use store::{global_task_identity_store, TaskIdentityRecord};
+use validator::is_valid_allowable_duration;
 use TaskIdentityKeys as K;
 
 /// Converts encoded bytes into a UTF-8 string without lossy replacement.
@@ -57,14 +59,19 @@ fn initial_challenge_file_stem(challenge: &[u8]) -> Result<String> {
 /// Verifies auth token via IAM. Returns (challenge, authTrustLevel).
 /// challenge is compared with pending challenge from generateTaskChallenge.
 /// authTrustLevel is written into taskAttributes.
-/// allowableDuration is in milliseconds, per IAM's constraint (0, 86400000].
+/// allowableDuration is in milliseconds: -1 maps to IAM INFINITE_DURATION
+/// (u64::MAX, see IAM_INFINITE_DURATION_MS); 0 means not provided and uses the
+/// default 86400000 ms; positive values must be in (0, 86400000] ms (asset policy).
 fn iam_verify_auth_token(auth_token: &[u8], allowable_duration_ms: i32) -> Result<(Vec<u8>, u32)> {
-    if allowable_duration_ms <= 0 {
-        return macros_lib::log_throw_error!(ErrCode::InvalidArgument,
-            "allowableDuration must be positive: {}", allowable_duration_ms);
-    }
+    let duration_u64 = match allowable_duration_ms {
+        NO_LIMIT_ALLOWABLE_DURATION => IAM_INFINITE_DURATION_MS,
+        0 => DEFAULT_ALLOWABLE_DURATION as u64,
+        ms if is_valid_allowable_duration(ms) => ms as u64,
+        ms => return macros_lib::log_throw_error!(ErrCode::InvalidArgument,
+            "allowableDuration must be -1 (no limit), 0 (default) or in (0, 86400000] ms: {}", ms),
+    };
     let token_vec: Vec<u8> = auth_token.to_vec();
-    let result = crate::wrapper::ffi::VerifyAuthToken(&token_vec, allowable_duration_ms as u64);
+    let result = crate::wrapper::ffi::VerifyAuthToken(&token_vec, duration_u64);
     if result.result_code != 0 {
         return macros_lib::log_throw_error!(ErrCode::GeneralError,
             "IAM VerifyAuthToken failed, result_code={}", result.result_code);
@@ -74,8 +81,7 @@ fn iam_verify_auth_token(auth_token: &[u8], allowable_duration_ms: i32) -> Resul
 
 /// Redeems a scheduled auth token into a short-lived real-time auth token via IAM.
 /// A fresh random challenge is generated internally and bound to the redeemed token.
-/// Returns (redeem_challenge, real_time_token): the caller compares the redeem-time
-/// random challenge with the challenge returned by VerifyAuthToken.
+/// Returns (redeem_challenge, real_time_token); retrieval only needs the token.
 fn redeem_scheduled_auth_token(schedule_token: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
     let mut challenge = vec![0u8; CHALLENGE_SIZE as usize];
     generate_random_bytes(&mut challenge, CHALLENGE_SIZE)?;
@@ -240,6 +246,8 @@ fn compute_identity_and_challenge(
 /// - challenge1: derives session_key; challenge2: appended to HMAC data
 /// - HMAC data = taskAttributes (embeds callerUid) + taskId + challenge2
 /// - Returns challenge = base64(challenge1 + challenge2), identity = base64(hmac)
+/// - DELAYED tasks always use allowableDuration = -1 (no limit); INSTANT keeps the
+///   caller-provided value (0 becomes the 24h default)
 pub fn generate_task_identity(
     os_account_id: i32,
     caller: u32,
@@ -248,6 +256,12 @@ pub fn generate_task_identity(
     if is_from_initial_wake_up(&info.task_id) {
         return macros_lib::log_throw_error!(ErrCode::InvalidArgument,
             "InitialWakeUp is a reserved task id");
+    }
+    // DELAYED tasks carry a scheduled auth token whose validity is governed by its
+    // own schedule/window, so the auth-token age check is not limited (IAM
+    // INFINITE_DURATION). Force -1 regardless of the caller-provided value.
+    if info.execute_type == ExecuteType::Delayed {
+        info.allowable_duration = NO_LIMIT_ALLOWABLE_DURATION;
     }
     let mut atl = 0u32;
     if !info.auth_token.is_empty() {
@@ -416,20 +430,22 @@ pub fn verify_task_identity(
 }
 
 /// Verifies the authToken stored in the task record.
-/// INSTANT tasks: verifies the stored normal authToken directly.
-/// DELAYED tasks: redeems the stored scheduled authToken first,
-/// then verifies the redeemed real-time authToken.
+/// Both INSTANT and DELAYED tasks verify the stored token directly. DELAYED tasks
+/// always use -1 (IAM INFINITE_DURATION), so the long-lived scheduled token stays
+/// verifiable without being restricted by the redeem window. This also covers task
+/// records created before the DELAYED no-limit rule, whose stored value may still
+/// be the old 24h default.
 fn verify_task_auth_token(record: &TaskIdentityRecord) -> Result<()> {
     let stored_token = extract_auth_token(&record.task_attributes)?;
     if stored_token.is_empty() {
         return Ok(());
     }
-    if record.execute_type == ExecuteType::Delayed {
-        let (_, real_time_token) = redeem_scheduled_auth_token(&stored_token)?;
-        iam_verify_auth_token(&real_time_token, record.allowable_duration)?;
+    let allowable_duration_ms = if record.execute_type == ExecuteType::Delayed {
+        NO_LIMIT_ALLOWABLE_DURATION
     } else {
-        iam_verify_auth_token(&stored_token, record.allowable_duration)?;
-    }
+        record.allowable_duration
+    };
+    iam_verify_auth_token(&stored_token, allowable_duration_ms)?;
     Ok(())
 }
 
