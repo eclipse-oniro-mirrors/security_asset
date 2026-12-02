@@ -248,6 +248,19 @@ int32_t ProcessDeveloperId(AssetGroupInfo &assetGroupInfo, Asset_Blob *developer
 
     return ASSET_SUCCESS;
 }
+
+bool IsSameAppId(const std::string &ownerInfo, const std::string &oldAppId)
+{
+    // The owner info format is 'app id' + '_' + 'app index', where the app id itself is
+    // 'bundle name' + '_' + 'provision id'. Only the trailing app index is removed
+    // before the comparison with the old app id.
+    size_t pos = ownerInfo.rfind('_');
+    if (pos == std::string::npos) {
+        return false;
+    }
+    return ownerInfo.substr(0, pos) == oldAppId;
+}
+
 } // namespace
 
 int32_t GetCallingProcessInfo(uint32_t userId, uint64_t uid, ProcessInfo *processInfo, bool preload)
@@ -401,3 +414,42 @@ int32_t GetCallingHapGroups(uint64_t uid, MutAssetBlobArrayChangeable *groupIds,
     return ProcessDeveloperId(assetGroupInfo, developerId);
 }
 
+int32_t IsDataOwnerInOldAppIds(uint64_t uid, int32_t userId, ConstAssetBlob *dataOwner, bool *matched)
+{
+    if (dataOwner == nullptr || dataOwner->data == nullptr || matched == nullptr) {
+        LOGE("[FATAL]Invalid data owner buffer.");
+        return ASSET_INVALID_ARGUMENT;
+    }
+    auto bundleMgr = GetBundleMgr();
+    if (bundleMgr == nullptr) {
+        LOGE("[FATAL]bundleMgr is nullptr, please check.");
+        return ASSET_BMS_ERROR;
+    }
+
+    AssetGroupInfo assetGroupInfo;
+    int32_t ret = bundleMgr->GetAssetGroupsInfo(uid, assetGroupInfo);
+    if (ret != ASSET_SUCCESS) {
+        LOGE("[FATAL]GetAssetGroupsInfo failed. ret: %{public}d", ret);
+        return ASSET_BMS_ERROR;
+    }
+
+    AppExecFwk::BundleInfo bundleInfo;
+    ret = bundleMgr->GetBundleInfoV9(assetGroupInfo.bundleName,
+        static_cast<int32_t>(GetBundleInfoFlag::GET_BUNDLE_INFO_DEFAULT), bundleInfo, userId);
+    if (ret != ERR_OK) {
+        LOGE("[FATAL]GetBundleInfoV9 failed. ret: %{public}d", ret);
+        return ASSET_BMS_ERROR;
+    }
+
+    std::string ownerInfo(reinterpret_cast<const char *>(dataOwner->data), dataOwner->size);
+    *matched = false;
+    for (const std::string &oldAppId : bundleInfo.oldAppIds) {
+        if (IsSameAppId(ownerInfo, oldAppId)) {
+            *matched = true;
+            break;
+        }
+    }
+    LOGI("Check the data owner in old app ids, matched: %{public}d, old app id count: %{public}zu",
+        *matched, bundleInfo.oldAppIds.size());
+    return ASSET_SUCCESS;
+}
