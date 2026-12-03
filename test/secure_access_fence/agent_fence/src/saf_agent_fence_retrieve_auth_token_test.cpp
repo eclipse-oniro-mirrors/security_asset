@@ -557,7 +557,6 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_015, Test
  *           The fake authToken is rejected by the real IAM service, so generation
  *           cannot succeed on a real device. Without a pending challenge (and with
  *           a valid token), generateTaskIdentity would return TASK_IDENTITY_NOT_FOUND.
- *           (DELAYED tasks no longer consult the stored pending challenge — see 023/025.)
  * @tc.type: FUNC
  * @tc.result: not SAF_SUCCESS
  */
@@ -598,7 +597,7 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_017, Test
 
     TaskIdentity identity;
     int32_t genResult = SafAgentFence::GenerateTaskIdentity(info, identity);
-    // Redeeming/verifying a test token requires real IAM cooperation; tolerate
+    // Verifying a test token requires real IAM cooperation; tolerate
     // an IAM error but never a missing pending challenge (same pattern as 023).
     if (genResult == SAF_SUCCESS) {
         EXPECT_FALSE(identity.taskAttributes.empty());
@@ -677,21 +676,21 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_020, Test
 
 /**
  * @tc.name: RetrieveAuthTokenByTaskId_021
- * @tc.desc: allowableDuration = -1 (negative) fails validation.
+ * @tc.desc: allowableDuration = -1 (no-limit sentinel) passes validation.
  * @tc.type: FUNC
- * @tc.result: SAF_ERR_ARG_INVALID
+ * @tc.result: SAF_SUCCESS
  */
 HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_021, TestSize.Level0)
 {
-    TaskIdentityInfo info = MakeLowRiskInfo("duration_neg_001", 3600);
+    TaskIdentityInfo info = MakeLowRiskInfo("duration_no_limit_001", 3600);
     info.allowableDuration = -1;
 
     TaskIdentity identity;
     int32_t genResult = SafAgentFence::GenerateTaskIdentity(info, identity);
-    EXPECT_NE(genResult, SAF_SUCCESS);
+    EXPECT_EQ(genResult, SAF_SUCCESS);
 
     // Cleanup
-    std::vector<std::string> taskIds = {"duration_neg_001"};
+    std::vector<std::string> taskIds = {"duration_no_limit_001"};
     SafAgentFence::RevokeTaskIdentity(taskIds);
 }
 
@@ -719,12 +718,10 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_022, Test
 
 /**
  * @tc.name: RetrieveAuthTokenByTaskId_023
- * @tc.desc: DELAYED task with scheduled authToken: generateTaskIdentity calls
- *           RedeemScheduledAuthToken first (redeem challenge is randomly generated
- *           server-side), then VerifyAuthToken on the redeemed real-time token and
- *           compares it with the redeem challenge. The stored pending challenge is
- *           NOT consulted or consumed on the DELAYED path; the generateTaskChallenge
- *           step below only verifies coexistence compatibility. Task JSON stores
+ * @tc.desc: DELAYED task with scheduled authToken: generateTaskIdentity verifies
+ *           the scheduled authToken directly (no redeem, allowableDuration forced
+ *           to -1) via VerifyAuthToken, and compares the IAM-returned challenge
+ *           with the pending challenge from generateTaskChallenge. Task JSON stores
  *           the original scheduled authToken.
  * @tc.type: FUNC
  * @tc.result: SAF_SUCCESS
@@ -742,7 +739,7 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_023, Test
 
     TaskIdentity identity;
     int32_t genResult = SafAgentFence::GenerateTaskIdentity(info, identity);
-    // Redeeming a test token requires real IAM cooperation; without it the redeem
+    // Verifying a test token requires real IAM cooperation; without it verify
     // returns an IAM error — but never TASK_IDENTITY_NOT_FOUND (see 025).
     if (genResult == SAF_SUCCESS) {
         EXPECT_FALSE(identity.taskAttributes.empty());
@@ -759,10 +756,10 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_023, Test
 
 /**
  * @tc.name: RetrieveAuthTokenByTaskId_024
- * @tc.desc: DELAYED task with scheduled authToken: generate calls RedeemScheduledAuthToken
- *           (needs real IAM cooperation; the fake test token is rejected there),
- *           then retrieve redeems the stored scheduled token. When generation
- *           fails there is no stored record and retrieve must return
+ * @tc.desc: DELAYED task with scheduled authToken: generate directly verifies the
+ *           scheduled token (needs real IAM cooperation; the fake test token is
+ *           rejected there), then retrieve redeems the stored scheduled token. When
+ *           generation fails there is no stored record and retrieve must return
  *           TASK_IDENTITY_NOT_FOUND.
  * @tc.type: FUNC
  * @tc.result: SAF_SUCCESS or IAM error (generation) / NotFound (retrieve w/o record)
@@ -811,10 +808,9 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_024, Test
 /**
  * @tc.name: RetrieveAuthTokenByTaskId_025
  * @tc.desc: DELAYED task with scheduled authToken but WITHOUT generateTaskChallenge:
- *           the DELAYED challenge comparison compares the redeem-time random challenge
- *           with the VerifyAuthToken-returned challenge and never consults the stored
- *           pending challenge, so the result must NOT be TASK_IDENTITY_NOT_FOUND
- *           (any failure may only come from IAM redeem/verify).
+ *           generate verifies the scheduled token directly (no redeem); the fake token
+ *           is rejected by IAM before any challenge lookup, so the result must NOT be
+ *           TASK_IDENTITY_NOT_FOUND.
  * @tc.type: FUNC
  * @tc.result: not SAF_ERR_TASK_IDENTITY_NOT_FOUND
  */
@@ -830,5 +826,48 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_025, Test
 
     // Cleanup
     std::vector<std::string> taskIds = {"delayed_no_challenge_025"};
+    SafAgentFence::RevokeTaskIdentity(taskIds);
+}
+
+/**
+ * @tc.name: RetrieveAuthTokenByTaskId_026
+ * @tc.desc: allowableDuration = -2 (negative, not the -1 no-limit sentinel) fails validation.
+ * @tc.type: FUNC
+ * @tc.result: SAF_ERR_ARG_INVALID
+ */
+HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_026, TestSize.Level0)
+{
+    TaskIdentityInfo info = MakeLowRiskInfo("duration_neg_two_001", 3600);
+    info.allowableDuration = -2;
+
+    TaskIdentity identity;
+    int32_t genResult = SafAgentFence::GenerateTaskIdentity(info, identity);
+    EXPECT_NE(genResult, SAF_SUCCESS);
+
+    // Cleanup
+    std::vector<std::string> taskIds = {"duration_neg_two_001"};
+    SafAgentFence::RevokeTaskIdentity(taskIds);
+}
+
+/**
+ * @tc.name: RetrieveAuthTokenByTaskId_027
+ * @tc.desc: DELAYED task ignores the caller-provided allowableDuration and always
+ *           stores -1 (no limit) in taskAttributes.
+ * @tc.type: FUNC
+ * @tc.result: SAF_SUCCESS, taskAttributes contains "allowableDuration":-1
+ */
+HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_027, TestSize.Level0)
+{
+    TaskIdentityInfo info = MakeDelayedInfo("duration_delayed_forced_001", 3600);
+    info.allowableDuration = 3600000;
+
+    TaskIdentity identity;
+    int32_t genResult = SafAgentFence::GenerateTaskIdentity(info, identity);
+    EXPECT_EQ(genResult, SAF_SUCCESS);
+    EXPECT_NE(identity.taskAttributes.find("\"allowableDuration\":-1"), std::string::npos);
+    EXPECT_EQ(identity.taskAttributes.find("\"allowableDuration\":3600000"), std::string::npos);
+
+    // Cleanup
+    std::vector<std::string> taskIds = {"duration_delayed_forced_001"};
     SafAgentFence::RevokeTaskIdentity(taskIds);
 }

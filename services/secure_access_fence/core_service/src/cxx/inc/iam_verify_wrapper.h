@@ -29,6 +29,9 @@ namespace SAF {
 struct IamVerifyResult;
 struct IamRedeemResult;
 
+// allowableDurationMs follows the IAM InnerKit convention: u64::MAX
+// (INFINITE_DURATION) means "no time limit". The Rust layer maps the JS-side -1
+// sentinel (see IAM_INFINITE_DURATION_MS in task_identity/constants.rs) to it.
 IamVerifyResult VerifyAuthToken(const rust::Vec<uint8_t> &authToken, uint64_t allowableDurationMs);
 IamRedeemResult RedeemScheduledAuthToken(
     const rust::Vec<uint8_t> &challenge, const rust::Vec<uint8_t> &scheduleToken);

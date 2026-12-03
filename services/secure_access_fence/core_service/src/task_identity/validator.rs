@@ -21,8 +21,8 @@ use saf_definition::{macros_lib, ErrCode, ExecuteType, Result, TaskIdentityInfo}
 
 use super::constants::{
     MAX_PATH_SEGMENT_LEN, MAX_AUTH_TOKEN_SIZE, MAX_ALLOWABLE_DURATION,
-    DEFAULT_ALLOWABLE_DURATION, MAX_REVOKE_TASK_IDS, PATH_TRAVERSAL_PATTERNS,
-    INITIAL_WAKE_UP_TASK_ID,
+    DEFAULT_ALLOWABLE_DURATION, NO_LIMIT_ALLOWABLE_DURATION, MAX_REVOKE_TASK_IDS,
+    PATH_TRAVERSAL_PATTERNS, INITIAL_WAKE_UP_TASK_ID,
 };
 
 /// Returns true if the taskId is the reserved initial-wakeup challenge marker.
@@ -33,6 +33,11 @@ pub fn is_from_initial_wake_up(task_id: &str) -> bool {
 /// Checks if a string contains path traversal characters.
 fn contains_path_traversal(segment: &str) -> bool {
     PATH_TRAVERSAL_PATTERNS.iter().any(|p| segment.contains(p))
+}
+
+/// Returns true for -1 (no limit) or a positive duration within the 24h cap.
+pub(crate) fn is_valid_allowable_duration(duration: i32) -> bool {
+    duration == NO_LIMIT_ALLOWABLE_DURATION || (duration > 0 && duration <= MAX_ALLOWABLE_DURATION)
 }
 
 /// Unified path segment validation for strings embedded in file paths (taskId, caller uid, etc.).
@@ -59,7 +64,8 @@ pub fn validate_path_segment(segment: &str) -> Result<()> {
 /// - taskId path safety
 /// - taskExpireTime: -1 (never) or positive; INSTANT cannot be -1
 /// - authToken size ≤1024
-/// - allowableDuration: 0 means not provided, defaults to 86400000; otherwise must be (0, 86400000] ms
+/// - allowableDuration: 0 means not provided, defaults to 86400000; -1 means no limit (IAM INFINITE_DURATION); otherwise must be (0, 86400000] ms
+///   (generate_task_identity later forces -1 for DELAYED tasks regardless of this value)
 pub fn validate_task_id_info(info: &mut TaskIdentityInfo) -> Result<()> {
     validate_path_segment(&info.task_id)?;
     if info.task_expire_time < -1 {
@@ -75,9 +81,10 @@ pub fn validate_task_id_info(info: &mut TaskIdentityInfo) -> Result<()> {
     }
     if info.allowable_duration == 0 {
         info.allowable_duration = DEFAULT_ALLOWABLE_DURATION;
-    } else if info.allowable_duration < 0 || info.allowable_duration > MAX_ALLOWABLE_DURATION {
+    } else if !is_valid_allowable_duration(info.allowable_duration) {
         return macros_lib::log_throw_error!(ErrCode::InvalidArgument,
-            "allowableDuration must be in (0, 86400000] ms, got {}", info.allowable_duration);
+            "allowableDuration must be -1 (no limit) or in (0, 86400000] ms, got {}",
+            info.allowable_duration);
     }
     Ok(())
 }
