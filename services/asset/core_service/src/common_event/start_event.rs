@@ -23,6 +23,7 @@ use asset_file_operator::de_operator::delete_user_de_dir;
 use asset_log::{loge, logi, logw};
 use system_ability_fwk::cxx_share::SystemAbilityOnDemandReason;
 
+use crate::operations::old_appid_upgrade;
 use crate::{common_event::listener, unload_sa, unload_sa_with_delay, DELAYED_UNLOAD_TIME_FOR_COMMON_EVENT_IN_SEC, PackageInfo, PackageInfoFfi, WantParser};
 
 const USER_ID: &str = "userId";
@@ -36,6 +37,7 @@ const GROUP_IDS: &str = "assetAccessGroups";
 const KEEP_DATA: &str = "keepData";
 const UID: &str = "uid";
 const NET_CONN_STATE_CONNECTED: &str = "3";
+const DEFAULT_APP_INDEX: &str = "0";
 
 struct PackageRemovedWant<'a>(&'a HashMap<String, String>);
 impl WantParser<PackageInfo> for PackageRemovedWant<'_> {
@@ -206,6 +208,61 @@ fn handle_uninstall_data_cleared(want: &HashMap<String, String>) {
     }
 }
 
+struct PackageChangedInfo {
+    user_id: i32,
+    bundle_name: String,
+    app_index: i32,
+}
+
+struct PackageChangedWant<'a>(&'a HashMap<String, String>);
+impl WantParser<PackageChangedInfo> for PackageChangedWant<'_> {
+    fn parse(&self) -> Result<PackageChangedInfo> {
+        // parse user id from want
+        let Some(user_id) = self.0.get(USER_ID) else {
+            return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
+                ErrCode::InvalidArgument, "[FATAL]Get changed userId fail!");
+        };
+        let user_id = match user_id.parse::<i32>() {
+            Ok(user_id) => user_id,
+            _ => return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
+                ErrCode::InvalidArgument, "[FATAL]Parse changed userId fail!"),
+        };
+
+        // parse bundle name from want
+        let Some(bundle_name) = self.0.get(BUNDLE_NAME) else {
+            return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
+                ErrCode::InvalidArgument, "[FATAL]Get changed bundleName fail!");
+        };
+
+        // parse app index from want; the common app index is 0, the clone app
+        // index ranges from 1 to 100.
+        let app_index = match self.0.get(APP_INDEX) {
+            Some(app_index) => app_index.as_str(),
+            None => {
+                logw!("[WARNING]Get changed appIndex fail, default as index 0.");
+                DEFAULT_APP_INDEX
+            },
+        };
+        let app_index = match app_index.parse::<i32>() {
+            Ok(app_index) => app_index,
+            _ => return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
+                ErrCode::InvalidArgument, "[FATAL]Parse changed appIndex fail!"),
+        };
+
+        Ok(PackageChangedInfo { user_id, bundle_name: bundle_name.to_string(), app_index })
+    }
+}
+
+fn handle_package_changed(want: &HashMap<String, String>) {
+    if let Ok(info) = PackageChangedWant(want).parse() {
+        old_appid_upgrade::upgrade_db_data_on_package_changed(
+            info.user_id,
+            &info.bundle_name,
+            info.app_index,
+        );
+    };
+}
+
 fn process_common_event_async(reason: SystemAbilityOnDemandReason) {
     let _counter_user = AutoCounter::new();
     let reason_name: String = reason.name;
@@ -218,6 +275,9 @@ fn process_common_event_async(reason: SystemAbilityOnDemandReason) {
     } else if reason_name == "usual.event.PACKAGE_UNINSTALLED_DATA_CLEARED" {
         let want = reason.extra_data.want();
         handle_uninstall_data_cleared(&want);
+    } else if reason_name == "usual.event.PACKAGE_CHANGED" {
+        let want = reason.extra_data.want();
+        handle_package_changed(&want);
     } else if reason_name == "usual.event.USER_REMOVED" {
         logi!("on_start by user remove");
         let _ = delete_user_de_dir(reason.extra_data.code);

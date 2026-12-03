@@ -953,6 +953,13 @@ impl Database {
         self.restore_if_exec_fail(closure)
     }
 
+    /// Delete the rows by their ids in one statement.
+    pub fn delete_rows_by_ids(&mut self, row_ids: &[u32]) -> Result<i32> {
+        let _lock = self.db_lock.mtx.lock().unwrap();
+        let closure = |e: &Table| e.delete_rows_by_ids(row_ids);
+        self.restore_if_exec_fail(closure)
+    }
+
     /// Delete datas from database with specific condition.
     /// If the operation is successful, the number of deleted data is returned.
     #[inline(always)]
@@ -1014,6 +1021,21 @@ impl Database {
     pub fn update_datas(&mut self, condition: &DbMap, is_filter_sync: bool, datas: &DbMap) -> Result<i32> {
         let _lock = self.db_lock.mtx.lock().unwrap();
         let closure = |e: &Table| e.update_row(condition, is_filter_sync, datas);
+        self.restore_if_exec_fail(closure)
+    }
+
+    /// Atomically migrate a legacy row: check the uniqueness key (Owner,
+    /// OwnerType, Alias) within a transaction — if occupied, delete the legacy
+    /// row by its Id; if free, update it with the new cipher and owner.
+    /// Returns Ok(true) if updated, Ok(false) if deleted as a duplicate.
+    pub fn migrate_row(
+        &mut self,
+        row_id: u32,
+        update_data: &DbMap,
+        unique_check: &DbMap,
+    ) -> Result<bool> {
+        let _lock = self.db_lock.mtx.lock().unwrap();
+        let closure = |e: &Table| e.migrate_row(row_id, update_data, unique_check);
         self.restore_if_exec_fail(closure)
     }
 

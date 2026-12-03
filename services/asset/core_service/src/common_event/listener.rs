@@ -546,6 +546,22 @@ extern "C" fn on_uninstall_data_cleared_ffi(
     on_uninstall_data_cleared(user_id, bundle_name, app_id, app_index, developer_id, group_ids);
 }
 
+/// FFI entry of PACKAGE_CHANGED from the C++ subscriber: convert the C string
+/// parameters and forward them to the old app id data upgrade.
+extern "C" fn on_package_changed_ffi(user_id: i32, bundle_name: *const c_char, app_index: i32) {
+    if bundle_name.is_null() {
+        loge!("[FATAL]Package changed bundle name is null.");
+        return;
+    }
+    let bundle_name = unsafe { CStr::from_ptr(bundle_name) }.to_string_lossy().to_string();
+    logi!("On package -{}-{}-{}- changed.", user_id, bundle_name, app_index);
+    crate::operations::old_appid_upgrade::upgrade_db_data_on_package_changed(
+        user_id,
+        &bundle_name,
+        app_index,
+    );
+}
+
 /// Clean the group data of the clear-data event, following the baseline
 /// uninstall group logic (spec R-5): a group is cleaned only when no installed
 /// app of the developer belongs to it, and the group marks of the queried
@@ -1020,6 +1036,7 @@ struct EventCallBack {
     on_user_switched: extern "C" fn(i32),
     on_uninstall_data_cleared:
         extern "C" fn(i32, *const c_char, *const c_char, i32, *const c_char, *const c_char),
+    on_package_changed: extern "C" fn(i32, *const c_char, i32),
 }
 
 extern "C" {
@@ -1043,6 +1060,7 @@ pub(crate) fn subscribe() {
             on_data_share_ready,
             on_user_switched,
             on_uninstall_data_cleared: on_uninstall_data_cleared_ffi,
+            on_package_changed: on_package_changed_ffi,
         };
         if SubscribeSystemEvent(call_back.clone()) {
             logi!("Subscribe system event success.");

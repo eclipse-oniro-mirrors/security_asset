@@ -22,6 +22,7 @@ mod operation_add;
 #[cfg(feature = "AssetTest")]
 pub mod operation_add;
 
+pub(crate) mod old_appid_upgrade;
 mod operation_post_query;
 mod operation_pre_query;
 mod operation_query;

@@ -163,6 +163,29 @@ void HandleAppRestore(const OHOS::AAFwk::Want &want, OnAppRestore onAppRestore)
     }
 }
 
+void HandlePackageChanged(const OHOS::AAFwk::Want &want, OnPackageChanged onPackageChanged)
+{
+    if (onPackageChanged == nullptr) {
+        return;
+    }
+    int userId = want.GetIntParam(USER_ID, INVALID_USERID);
+    // The common app index is 0; the clone app index ranges from 1 to 100.
+    int appIndex = want.GetIntParam(APP_INDEX, 0);
+    std::string bundleName = want.GetBundle();
+    if (bundleName.empty()) {
+        bundleName = want.GetStringParam(BUNDLE_NAME);
+    }
+    if (bundleName.empty() || userId == INVALID_USERID) {
+        LOGE("[FATAL]Get package changed info failed, userId=%{public}d, bundleName=%{public}s",
+            userId, bundleName.c_str());
+        return;
+    }
+    // Only the bundle name, the user id and the app index are taken from the
+    // event: the current app id is queried from the bundle manager at the
+    // upgrade time (the event want is not trusted for the app id).
+    onPackageChanged(userId, bundleName.c_str(), appIndex);
+}
+
 void HandleConnectivityChange(int code, OnConnectivityChange onConnectivityChange)
 {
     if (onConnectivityChange != nullptr) {
@@ -199,6 +222,8 @@ public:
             HandlePackageRemoved(want, true, this->eventCallBack.onPackageRemoved);
         } else if (action == COMMON_EVENT_UNINSTALLED_DATA_CLEARED) {
             HandleUninstallDataCleared(want, this->eventCallBack.onUninstallDataCleared);
+        } else if (action == CommonEventSupport::COMMON_EVENT_PACKAGE_CHANGED) {
+            HandlePackageChanged(want, this->eventCallBack.onPackageChanged);
         } else if (action == CommonEventSupport::COMMON_EVENT_USER_REMOVED) {
             int userId = data.GetCode();
             HandleCallback(this->eventCallBack.onUserRemoved, userId);
@@ -279,6 +304,7 @@ bool SubscribeSystemEvent(const EventCallBack eventCallBack)
     matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_PACKAGE_REMOVED);
     matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_SANDBOX_PACKAGE_REMOVED);
     matchingSkills.AddEvent(COMMON_EVENT_UNINSTALLED_DATA_CLEARED);
+    matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_PACKAGE_CHANGED);
     matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_USER_REMOVED);
     matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_SCREEN_OFF);
     matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_CHARGING);
