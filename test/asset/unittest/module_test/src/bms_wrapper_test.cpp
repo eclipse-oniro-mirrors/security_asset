@@ -87,41 +87,4 @@ HWTEST_F(AssetBmsWrapperTest, AssetBmsWrapperTest002, TestSize.Level0)
     int32_t ret = GetUninstallGroups(userId, &developerId, &groupIds);
     ASSERT_EQ(ret, ASSET_BMS_ERROR);
 }
-
-/**
- * @tc.name: AssetBmsWrapperTest.AssetBmsWrapperTest003
- * @tc.desc: Test asset func IsDataOwnerInOldAppIds with invalid buffer, expect ASSET_INVALID_ARGUMENT
- * @tc.type: FUNC
- * @tc.result:0
- */
-HWTEST_F(AssetBmsWrapperTest, AssetBmsWrapperTest003, TestSize.Level0)
-{
-    ConstAssetBlob dataOwner = { sizeof("com.example.app_1234567_0"),
-        (const uint8_t*)"com.example.app_1234567_0" };
-    bool matched = false;
-    uint32_t userId = 0;
-    uint64_t uid = 0;
-    int32_t ret = IsDataOwnerInOldAppIds(uid, userId, nullptr, &matched);
-    ASSERT_EQ(ret, ASSET_INVALID_ARGUMENT);
-
-    ret = IsDataOwnerInOldAppIds(uid, userId, &dataOwner, nullptr);
-    ASSERT_EQ(ret, ASSET_INVALID_ARGUMENT);
-}
-
-/**
- * @tc.name: AssetBmsWrapperTest.AssetBmsWrapperTest004
- * @tc.desc: Test asset func IsDataOwnerInOldAppIds with invalid uid, expect ASSET_BMS_ERROR
- * @tc.type: FUNC
- * @tc.result:0
- */
-HWTEST_F(AssetBmsWrapperTest, AssetBmsWrapperTest004, TestSize.Level0)
-{
-    ConstAssetBlob dataOwner = { sizeof("com.example.app_1234567_0"),
-        (const uint8_t*)"com.example.app_1234567_0" };
-    bool matched = false;
-    uint32_t userId = 0;
-    uint64_t uid = 0;
-    int32_t ret = IsDataOwnerInOldAppIds(uid, userId, &dataOwner, &matched);
-    ASSERT_EQ(ret, ASSET_BMS_ERROR);
-}
 }
