@@ -52,8 +52,6 @@ pub const PARTITION: &str = "/data";
 const MAX_DIR_NUMBER: usize = 7;
 const ASSET_BASIC_FAULT: u32 = 1;
 const ASSET_OTHER_FAULT: u32 = 2;
-const ASSET_BASIC_STATISTIC: u32 = 3;
-const ASSET_OTHER_STATISTIC: u32 = 4;
 
 /// System events structure which base on `Hisysevent`.
 struct SysEvent<'a> {
@@ -193,12 +191,10 @@ pub(crate) fn upload_statistic_system_event(
     start_time: Instant,
     func_name: &str,
     ext_info: &str,
-    params: &mut ExtDbMap,
 ) {
     let calling_info = calling_info.clone();
     let func_name = func_name.to_string();
     let ext_info = ext_info.to_string();
-    let mut params = params.clone();
     let calling_uid = Skeleton::calling_uid();
     spawn_telemetry(move || {
         let duration = start_time.elapsed().as_millis();
@@ -216,19 +212,6 @@ pub(crate) fn upload_statistic_system_event(
             .set_param(build_number_param!(SysEvent::RUN_TIME, duration as u32))
             .set_param(build_str_param!(SysEvent::EXTRA, extra.as_str()))
             .write();
-
-        if !params.contains_key(PARAM_NAME_EVENT_ID) {
-            params.insert(PARAM_NAME_EVENT_ID, Value::Number(ASSET_OTHER_STATISTIC));
-        }
-        if !params.contains_key(PARAM_NAME_EXTRA_INFO) {
-            params.insert(PARAM_NAME_EXTRA_INFO, Value::Bytes(ext_info.as_bytes().to_vec()));
-        }
-        params.insert(PARAM_NAME_FUNCTION_NAME, Value::Bytes(func_name.as_bytes().to_vec()));
-        params.insert(PARAM_NAME_BEGIN_TIME, Value::Bytes("".as_bytes().to_vec()));
-        params.insert(PARAM_NAME_DIFF_TIME, Value::Bytes(duration.to_string().as_bytes().to_vec()));
-        params.insert(PARAM_NAME_USER_ID, Value::Number(calling_info.user_id() as u32));
-        params.insert(PARAM_NAME_CALLER, Value::Bytes(owner_info.as_bytes().to_vec()));
-        report_ha_event(&mut params);
 
         logi!(
             "Calling fun:[{}], user_id:[{}], caller:[{}], start_time:[{:?}], run_time:[{}], ext_info=[{}]",
@@ -310,8 +293,7 @@ pub(crate) fn upload_system_event<T: IsArray>(
             if val.is_array() {
                 ext_info.push_str(&format!("res count:{};", val.array_len()));
             }
-            params.insert(PARAM_NAME_EVENT_ID, Value::Number(ASSET_BASIC_STATISTIC));
-            upload_statistic_system_event(calling_info, start_time, func_name, &ext_info, &mut params);
+            upload_statistic_system_event(calling_info, start_time, func_name, &ext_info);
         },
         Err(e) => {
             params.insert(PARAM_NAME_EVENT_ID, Value::Number(ASSET_BASIC_FAULT));
@@ -334,7 +316,7 @@ pub(crate) fn upload_batch_system_event<T: IsArray>(
             if val.is_array() {
                 ext_info.push_str(&format!("res count:{};", val.array_len()));
             }
-            upload_statistic_system_event(calling_info, start_time, func_name, &ext_info, &mut ExtDbMap::new())
+            upload_statistic_system_event(calling_info, start_time, func_name, &ext_info)
         },
         Err(e) => {
             upload_fault_system_event(calling_info, start_time, func_name, &ext_info, e, &mut ExtDbMap::new());
@@ -413,7 +395,7 @@ pub(crate) fn upload_usage_statistics(stats: &UsageStatistics, fun_name: &str) -
     let start = Instant::now();
     let ext_info = build_ext_info(stats);
 
-    upload_statistic_system_event(&calling_info, start, fun_name, &ext_info, &mut ExtDbMap::new());
+    upload_statistic_system_event(&calling_info, start, fun_name, &ext_info);
     Ok(())
 }
 
@@ -426,7 +408,7 @@ pub(crate) fn report_op_result(
     result: &Result<()>,
 ) {
     match result {
-        Ok(_) => upload_statistic_system_event(calling_info, start, func_name, ext_info, &mut ExtDbMap::new()),
+        Ok(_) => upload_statistic_system_event(calling_info, start, func_name, ext_info),
         Err(e) => upload_fault_system_event(calling_info, start, func_name, ext_info, e, &mut ExtDbMap::new()),
     }
 }
