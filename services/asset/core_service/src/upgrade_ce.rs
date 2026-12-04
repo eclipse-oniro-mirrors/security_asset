@@ -151,8 +151,7 @@ fn upgrade_ce(user_id: i32, upgrade_data: &mut UpgradeData, trigger_info: &str) 
     let start = Instant::now();
     let upgrade_res = upgrade_ce_process(user_id, upgrade_data, upgrade_info);
     match upgrade_res {
-        Ok(_) => upload_statistic_system_event(&calling_info, start, &format!("{}_upgrade_ce", trigger_info), "",
-            &mut ExtDbMap::new()),
+        Ok(_) => upload_statistic_system_event(&calling_info, start, &format!("{}_upgrade_ce", trigger_info), ""),
         Err(ref e) => {
             let _ = store_upgrade_info_in_settings(user_id, CeUpgradeStatus::Fail);
             upload_fault_system_event(&calling_info, start, &format!("{}_upgrade_ce", trigger_info), "", e,
@@ -192,8 +191,7 @@ pub fn summary_upgrade_data_count(user_id: i32) {
     let calling_info = CallingInfo::new_self();
     let start = Instant::now();
     match process_upgrade_count(user_id, upgrade_info) {
-        Ok(ext_info) => upload_statistic_system_event(&calling_info, start, "upgrade_ce_result", &ext_info,
-            &mut ExtDbMap::new()),
+        Ok(ext_info) => upload_statistic_system_event(&calling_info, start, "upgrade_ce_result", &ext_info),
         Err(e) => upload_fault_system_event(&calling_info, start, "upgrade_ce_result", "", &e,
             &mut ExtDbMap::new())
     }

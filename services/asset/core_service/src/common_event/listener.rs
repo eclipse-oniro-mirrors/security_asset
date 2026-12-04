@@ -699,7 +699,7 @@ pub(crate) extern "C" fn on_app_restore(user_id: i32, bundle_name: *const u8, ap
         }
     }
     upload_statistic_system_event(&calling_info, start, "on_app_restore",
-        &format!("{}_{}_{}", user_id, bundle_name, app_index), &mut ExtDbMap::new());
+        &format!("{}_{}_{}", user_id, bundle_name, app_index));
 }
 
 pub(crate) extern "C" fn on_user_unlocked(user_id: i32) {
@@ -870,7 +870,7 @@ fn trigger_sync_with_user_id(user_id: i32, is_user_switch: bool) {
             Err(code) => loge!("process sync ext event failed, code: {}, user_id: {}", code, user_id),
         }
     }
-    upload_statistic_system_event(&calling_info, start, "sync", "", &mut ExtDbMap::new());
+    upload_statistic_system_event(&calling_info, start, "sync", "");
 }
 
 fn copy_db_to_backup(
