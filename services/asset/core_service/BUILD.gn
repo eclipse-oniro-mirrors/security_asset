@@ -35,6 +35,7 @@ ohos_rust_shared_library("asset_service") {
     "../os_dependency:asset_os_dependency",
     "../plugin:asset_plugin",
     "//third_party/rust/crates/lazy-static.rs:lib",
+    "//third_party/rust/crates/serde/serde_core:lib",
   ]
 
   if (is_ohos && target_cpu == "arm64") {
@@ -42,6 +43,7 @@ ohos_rust_shared_library("asset_service") {
   }
 
   rustflags = [ "-C", "codegen-units=1", "-C", "opt-level=z", "-C", "debuginfo=0" ]
+  ldflags = [ "build/build_framework/libserde_core.rlib" ]
   if (enable_local_test) {
     rustflags += [ "--cfg", "feature=\"AssetTest\"", ]
   }
