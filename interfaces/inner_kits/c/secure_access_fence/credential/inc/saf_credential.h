@@ -229,6 +229,10 @@ public:
      * @param toolInfo Identity of the tool to query. `agentTokenId` is supplied
      *        by the caller because this path is invoked by another system
      *        service rather than by the owning app.
+     * @param callingUid UID of the user on whose behalf the query is issued.
+     *        The service only falls back to it when IPCSkeleton::GetCallingUid()
+     *        returns 0 (the caller has no IPC identity of its own); otherwise
+     *        the IPC calling UID takes precedence.
      * @param toolCredentialInfos [out] The tool credential info list
      *        (environment variable entries) for the given tool.
      * @return SAF_SUCCESS on success; otherwise an error code:
@@ -238,7 +242,7 @@ public:
      *
      * Authorization: ACCESS_SECURE_FENCE (201) + system app (202).
      */
-    int32_t GetToolCredential(const ToolInfo &toolInfo,
+    int32_t GetToolCredential(const ToolInfo &toolInfo, int32_t callingUid,
                               std::vector<ToolCredentialInfo> &toolCredentialInfos);
 };
 

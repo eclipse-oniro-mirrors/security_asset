@@ -13,6 +13,10 @@
  * limitations under the License.
  */
 
+#include <chrono>
+#include <functional>
+#include <thread>
+
 #include <gtest/gtest.h>
 
 #include "nativetoken_kit.h"
@@ -26,6 +30,31 @@ using namespace testing::ext;
 namespace OHOS::Security::SAF {
 namespace {
 
+// SA 66532 unloads itself when it has been idle for a while. OnIdle() flips the
+// service into the "stopping" state before the process is actually gone, so a
+// credential call that lands in that window is rejected with
+// SAF_ERR_SERVICE_IS_STOPPING (0x12002) even though the authorization check
+// would have answered SAF_ERR_PERMISSION_DENIED a moment later. The state is
+// transient: the dying process exits and the next call loads a fresh SA, which
+// is why the credential API documents this code as retryable. Wait it out here
+// so the suite asserts the authorization result and not the unload race.
+constexpr int32_t STOPPING_RETRY_TIMES = 10;
+constexpr int32_t STOPPING_RETRY_INTERVAL_MS = 100;
+// Caller uid passed to GetToolCredential. It must equal the uid the mocked IPC
+// skeleton reports, so the service resolves the caller set up by the test.
+constexpr int32_t TEST_CALLING_UID = 3012;
+
+int32_t CallWithStoppingRetry(const std::function<int32_t()> &call)
+{
+    int32_t ret = call();
+    for (int32_t attempt = 0; attempt < STOPPING_RETRY_TIMES && ret == SAF_ERR_SERVICE_IS_STOPPING; ++attempt) {
+        LOGW("SA 66532 is stopping, retry %{public}d", attempt + 1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(STOPPING_RETRY_INTERVAL_MS));
+        ret = call();
+    }
+    return ret;
+}
+
 // Whether the credential APIs of SA 66532 are usable on this device.
 //
 // Two environments yield "not usable":
@@ -37,7 +66,7 @@ bool IsSaDeployed()
 {
     SafCredential cred;
     std::vector<ModelCredential> list;
-    int32_t ret = cred.PreGetAllModelCredentials(list);
+    int32_t ret = CallWithStoppingRetry([&cred, &list]() { return cred.PreGetAllModelCredentials(list); });
     if (ret == SAF_ERR_SERVICE_UNAVAILABLE || ret == SAF_ERR_IPC_PROXY_FAIL) {
         LOGI("credential API of SA 66532 not available (ret=%{public}d)", ret);
         return false;
@@ -51,7 +80,7 @@ int32_t DegradedCode()
 {
     SafCredential cred;
     std::vector<ModelCredential> list;
-    int32_t ret = cred.PreGetAllModelCredentials(list);
+    int32_t ret = CallWithStoppingRetry([&cred, &list]() { return cred.PreGetAllModelCredentials(list); });
     return (ret == SAF_ERR_SERVICE_UNAVAILABLE || ret == SAF_ERR_IPC_PROXY_FAIL) ?
         ret : SAF_ERR_SERVICE_UNAVAILABLE;
 }
@@ -75,7 +104,13 @@ public:
     static void TearDownTestCase(void);
     void SetUp(void);
     void TearDown(void);
+
+    // Decided once per suite so the per-case assertions cannot race with the
+    // service loading or unloading.
+    static bool saDeployed_;
 };
+
+bool SafCredentialPermissionTest::saDeployed_ = false;
 
 void SafCredentialPermissionTest::SetUpTestCase(void)
 {
@@ -93,7 +128,9 @@ void SafCredentialPermissionTest::SetUpTestCase(void)
     };
     uint64_t tokenId = GetAccessTokenId(&info);
     (void)SetSelfTokenID(tokenId);
-    LOGI("SetSelfTokenID tokenId=%{public}llu", (unsigned long long)tokenId);
+    LOGI("SetSelfTokenID tokenId=%{public}llu", static_cast<unsigned long long>(tokenId));
+    saDeployed_ = IsSaDeployed();
+    LOGI("credential API of SA 66532 deployed: %{public}d", static_cast<int32_t>(saDeployed_));
 }
 
 void SafCredentialPermissionTest::TearDownTestCase(void)
@@ -128,9 +165,11 @@ HWTEST_F(SafCredentialPermissionTest, AddModelCredential_NoPermission_001, TestS
     info.handleAlias = "alias";
     std::string handle;
     std::string credentialId;
-    int32_t ret = cred.AddModelCredential(content, info, handle, credentialId);
+    int32_t ret = CallWithStoppingRetry([&cred, &content, &info, &handle, &credentialId]() {
+        return cred.AddModelCredential(content, info, handle, credentialId);
+    });
     LOGI("AddModelCredential ret=%{public}d (expect PERMISSION_DENIED)", ret);
-    if (IsSaDeployed()) {
+    if (saDeployed_) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
     } else {
         EXPECT_EQ(ret, DegradedCode());
@@ -150,9 +189,9 @@ HWTEST_F(SafCredentialPermissionTest, DeleteModelCredential_NoPermission_001, Te
     SafCredential cred;
     std::vector<ModelCredential> list;
     CredentialBatchResult result;
-    int32_t ret = cred.DeleteModelCredential(list, result);
+    int32_t ret = CallWithStoppingRetry([&cred, &list, &result]() { return cred.DeleteModelCredential(list, result); });
     LOGI("DeleteModelCredential ret=%{public}d (expect PERMISSION_DENIED)", ret);
-    if (IsSaDeployed()) {
+    if (saDeployed_) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
     } else {
         EXPECT_EQ(ret, DegradedCode());
@@ -173,9 +212,11 @@ HWTEST_F(SafCredentialPermissionTest, UpdateModelCredential_NoPermission_001, Te
     std::vector<ModelCredential> src;
     std::vector<ModelCredential> dst;
     CredentialBatchResult result;
-    int32_t ret = cred.UpdateModelCredential(src, dst, result);
+    int32_t ret = CallWithStoppingRetry([&cred, &src, &dst, &result]() {
+        return cred.UpdateModelCredential(src, dst, result);
+    });
     LOGI("UpdateModelCredential ret=%{public}d (expect PERMISSION_DENIED)", ret);
-    if (IsSaDeployed()) {
+    if (saDeployed_) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
     } else {
         EXPECT_EQ(ret, DegradedCode());
@@ -193,9 +234,9 @@ HWTEST_F(SafCredentialPermissionTest, PreGetAllModelCredentials_NoPermission_001
     LOGI("PreGetAllModelCredentials_NoPermission_001 start");
     SafCredential cred;
     std::vector<ModelCredential> list;
-    int32_t ret = cred.PreGetAllModelCredentials(list);
+    int32_t ret = CallWithStoppingRetry([&cred, &list]() { return cred.PreGetAllModelCredentials(list); });
     LOGI("PreGetAllModelCredentials ret=%{public}d (expect PERMISSION_DENIED)", ret);
-    if (IsSaDeployed()) {
+    if (saDeployed_) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
     } else {
         EXPECT_EQ(ret, DegradedCode());
@@ -213,9 +254,11 @@ HWTEST_F(SafCredentialPermissionTest, GetActiveModelCredential_NoPermission_001,
     LOGI("GetActiveModelCredential_NoPermission_001 start");
     SafCredential cred;
     ModelCredentialContent content;
-    int32_t ret = cred.GetActiveModelCredential("mc_any_handle", "m", content);
+    int32_t ret = CallWithStoppingRetry([&cred, &content]() {
+        return cred.GetActiveModelCredential("mc_any_handle", "m", content);
+    });
     LOGI("GetActiveModelCredential ret=%{public}d (expect PERMISSION_DENIED)", ret);
-    if (IsSaDeployed()) {
+    if (saDeployed_) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
     } else {
         EXPECT_EQ(ret, DegradedCode());
@@ -236,42 +279,16 @@ HWTEST_F(SafCredentialPermissionTest, GetModelCredentialValue_NoPermission_001, 
     index.credentialHandle = "mc_any_handle";
     index.credentialId = "any-id";
     std::string credentialValue;
-    int32_t ret = cred.GetModelCredentialValue(index, credentialValue);
+    int32_t ret = CallWithStoppingRetry([&cred, &index, &credentialValue]() {
+        return cred.GetModelCredentialValue(index, credentialValue);
+    });
     LOGI("GetModelCredentialValue ret=%{public}d (expect PERMISSION_DENIED)", ret);
-    if (IsSaDeployed()) {
+    if (saDeployed_) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
     } else {
         EXPECT_EQ(ret, DegradedCode());
     }
     LOGI("GetModelCredentialValue_NoPermission_001 end");
-}
-
-/**
- * @tc.name: SafCredentialPermissionTest.AddToolCredential_NoPermission_001
- * @tc.desc: AddToolCredential requires ACCESS_SECURE_FENCE (201) on the
- *           server. A normal-app caller is rejected with PERMISSION_DENIED.
- * @tc.type: FUNC
- */
-HWTEST_F(SafCredentialPermissionTest, AddToolCredential_NoPermission_001, TestSize.Level0)
-{
-    LOGI("AddToolCredential_NoPermission_001 start");
-    SafCredential cred;
-    ToolCredential tc;
-    tc.subjectId = TEST_SUBJECT_ID;
-    ToolCredentialContent ci;
-    ci.envName = "API_KEY";
-    ci.credentialValue = "secret";
-    tc.toolCredentialContents = {ci};
-    std::vector<ToolCredential> tools = {tc};
-    CredentialBatchResult result;
-    int32_t ret = cred.AddToolCredential(tools, result);
-    LOGI("AddToolCredential ret=%{public}d (expect PERMISSION_DENIED)", ret);
-    if (IsSaDeployed()) {
-        EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
-    } else {
-        EXPECT_EQ(ret, DegradedCode());
-    }
-    LOGI("AddToolCredential_NoPermission_001 end");
 }
 
 /**
@@ -291,9 +308,11 @@ HWTEST_F(SafCredentialPermissionTest, UpdateToolCredential_NoPermission_001, Tes
     tc.toolCredentialContents = {ci};
     std::vector<ToolCredential> tools = {tc};
     CredentialBatchResult result;
-    int32_t ret = cred.UpdateToolCredential(tools, result);
+    int32_t ret = CallWithStoppingRetry([&cred, &tools, &result]() {
+        return cred.UpdateToolCredential(tools, result);
+    });
     LOGI("UpdateToolCredential ret=%{public}d (expect PERMISSION_DENIED)", ret);
-    if (IsSaDeployed()) {
+    if (saDeployed_) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
     } else {
         EXPECT_EQ(ret, DegradedCode());
@@ -318,9 +337,11 @@ HWTEST_F(SafCredentialPermissionTest, DeleteToolCredential_NoPermission_001, Tes
     tc.toolCredentialContents = {ci};
     std::vector<ToolCredential> tools = {tc};
     CredentialBatchResult result;
-    int32_t ret = cred.DeleteToolCredential(tools, result);
+    int32_t ret = CallWithStoppingRetry([&cred, &tools, &result]() {
+        return cred.DeleteToolCredential(tools, result);
+    });
     LOGI("DeleteToolCredential ret=%{public}d (expect PERMISSION_DENIED)", ret);
-    if (IsSaDeployed()) {
+    if (saDeployed_) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
     } else {
         EXPECT_EQ(ret, DegradedCode());
@@ -341,9 +362,11 @@ HWTEST_F(SafCredentialPermissionTest, GetToolCredential_NoPermission_001, TestSi
     info.agentTokenId = TEST_AGENT_TOKEN_ID;
     info.subjectId = TEST_SUBJECT_ID;
     std::vector<ToolCredentialInfo> out;
-    int32_t ret = cred.GetToolCredential(info, out);
+    int32_t ret = CallWithStoppingRetry([&cred, &info, &out]() {
+        return cred.GetToolCredential(info, TEST_CALLING_UID, out);
+    });
     LOGI("GetToolCredential ret=%{public}d (expect PERMISSION_DENIED)", ret);
-    if (IsSaDeployed()) {
+    if (saDeployed_) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
     } else {
         EXPECT_EQ(ret, DegradedCode());

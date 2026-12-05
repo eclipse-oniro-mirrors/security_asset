@@ -435,11 +435,14 @@ interface OHOS.Security.SAF.ISecureAccessFence {
      * than by the app that owns the credential.
      *
      * @param toolInfo Identity of the tool to query.
+     * @param callingUid UID used to resolve the storage account when the IPC
+     *        calling UID is 0 (caller has no identity of its own).
      * @param toolCredentialInfos Tool credential info list (output parameter).
      * @param resultCode Error code output (0 for success).
      */
     [ipccode 1308] void GetToolCredential(
         [in] ToolInfo toolInfo,
+        [in] int callingUid,
         [out] List<ToolCredentialInfo> toolCredentialInfos,
         [out] int resultCode
     );

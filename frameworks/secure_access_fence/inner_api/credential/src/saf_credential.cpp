@@ -233,7 +233,7 @@ int32_t SafCredential::DeleteToolCredential(const std::vector<ToolCredential> &t
     return resultCode;
 }
 
-int32_t SafCredential::GetToolCredential(const ToolInfo &toolInfo,
+int32_t SafCredential::GetToolCredential(const ToolInfo &toolInfo, int32_t callingUid,
                                          std::vector<ToolCredentialInfo> &toolCredentialInfos)
 {
     LOGI("SafCredential::GetToolCredential start");
@@ -242,7 +242,7 @@ int32_t SafCredential::GetToolCredential(const ToolInfo &toolInfo,
 
     int32_t resultCode = SAF_SUCCESS;
     int32_t ret = HandleIpcError(proxy, [&]() {
-        return proxy->GetToolCredential(toolInfo, toolCredentialInfos, resultCode);
+        return proxy->GetToolCredential(toolInfo, callingUid, toolCredentialInfos, resultCode);
     });
     IF_ERROR_LOGE_RETURN_ERR(ret, SAF_ERR_IPC_PROXY_FAIL, "IPC call failed, ret=%{public}d", ret);
     LOGI("GetToolCredential ret=%{public}d outSize=%{public}zu", resultCode, toolCredentialInfos.size());
