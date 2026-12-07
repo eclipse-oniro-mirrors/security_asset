@@ -92,6 +92,9 @@ constexpr int32_t IPC_UPDATE_TOOL_CREDENTIAL = 1306;
 constexpr int32_t IPC_DELETE_TOOL_CREDENTIAL = 1307;
 constexpr int32_t IPC_GET_TOOL_CREDENTIAL = 1308;
 
+// Caller uid passed to GetToolCredential; must match the mocked IPC skeleton uid.
+constexpr int32_t TEST_CALLING_UID = 3012;
+
 // Values written by the mock proxy into the out-parameters on success, so the
 // test can prove the references were passed through unchanged.
 constexpr char MOCK_HANDLE[] = "mock-handle";
@@ -219,7 +222,7 @@ public:
         return reply.ret;
     }
 
-    int32_t GetToolCredential(const ToolInfo &, std::vector<ToolCredentialInfo> &toolCredentialInfos,
+    int32_t GetToolCredential(const ToolInfo &, int32_t, std::vector<ToolCredentialInfo> &toolCredentialInfos,
                               int32_t &resultCode) override
     {
         const IpcReply reply = BeginCall(IPC_GET_TOOL_CREDENTIAL, resultCode);
@@ -495,7 +498,7 @@ int32_t InvokeGetTool(SafCredential &cred, ApiInvocation &out)
     ToolInfo toolInfo;
     toolInfo.agentTokenId = 123456789ULL;
     toolInfo.subjectId = "mock-subject";
-    return cred.GetToolCredential(toolInfo, out.toolCredentialInfos);
+    return cred.GetToolCredential(toolInfo, TEST_CALLING_UID, out.toolCredentialInfos);
 }
 
 void CheckBatchResult(const ApiInvocation &out)
