@@ -20,10 +20,12 @@ use std::os::raw::c_char;
 use asset_definition::{macros_lib, AssetError, ErrCode, Result};
 mod calling_info;
 mod counter;
+mod old_app_id;
 mod process_info;
 mod task_manager;
 pub use calling_info::{CallingInfo, Group};
 pub use counter::{AutoCounter, Counter};
+pub use old_app_id::{get_bundle_app_id, match_old_app_ids};
 pub use process_info::{ProcessInfo, ProcessInfoDetail};
 pub use task_manager::TaskManager;
 /// success code.

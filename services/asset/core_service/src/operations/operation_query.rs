@@ -31,6 +31,7 @@ use asset_crypto_manager::{
 };
 
 use crate::operations::common::{check_group_validity, inform_asset_ext};
+use crate::operations::old_appid_upgrade;
 
 fn into_asset_maps(db_results: &Vec<DbMap>) -> Result<Vec<AssetMap>> {
     let mut map_set = Vec::new();
@@ -234,11 +235,7 @@ fn check_arguments(attributes: &AssetMap, calling_info: &CallingInfo) -> Result<
         macros_lib::hisysevent::function!()))
 }
 
-pub(crate) fn query(calling_info: &CallingInfo, query: &AssetMap) -> Result<Vec<AssetMap>> {
-    check_arguments(query, calling_info).map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
-
-    inform_asset_ext(calling_info, query);
-
+fn query_execute(calling_info: &CallingInfo, query: &AssetMap) -> Result<Vec<AssetMap>> {
     let mut db_data = common::into_db_map(query);
     if query.get(&Tag::GroupId).is_some() {
         common::add_group(calling_info, &mut db_data);
@@ -256,5 +253,26 @@ pub(crate) fn query(calling_info: &CallingInfo, query: &AssetMap) -> Result<Vec<
             }
         },
         _ => query_attrs(calling_info, &db_data, query),
+    }
+}
+
+pub(crate) fn query(calling_info: &CallingInfo, query: &AssetMap) -> Result<Vec<AssetMap>> {
+    check_arguments(query, calling_info).map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
+
+    inform_asset_ext(calling_info, query);
+
+    match query_execute(calling_info, query) {
+        Err(e) if e.code == ErrCode::NotFound => {
+            // The data may belong to an old app id of the caller bundle:
+            // trigger the upgrade of both the DE and the CE databases, then
+            // retry the operation with the current identity; the original
+            // error is returned if no upgrade happened.
+            match old_appid_upgrade::try_upgrade_old_data(calling_info, query, &e, "query_by_old_app_id") {
+                Ok(()) => query_execute(calling_info, query),
+                Err(_) => Err(e),
+
+            }
+        },
+        other => other,
     }
 }

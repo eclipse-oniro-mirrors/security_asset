@@ -27,6 +27,7 @@ use asset_log::logi;
 use asset_utils::time;
 
 use crate::operations::common::{check_group_validity, inform_asset_ext, update_cloud_sync_status};
+use crate::operations::old_appid_upgrade;
 
 fn add_system_attrs(db_data: &mut DbMap) -> Result<()> {
     let time = time::system_time_in_millis()?;
@@ -50,9 +51,7 @@ fn check_arguments(attributes: &AssetMap, calling_info: &CallingInfo) -> Result<
     common::check_system_permission(attributes)
 }
 
-pub(crate) fn remove(calling_info: &CallingInfo, query: &AssetMap) -> Result<()> {
-    check_arguments(query, calling_info).map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
-
+fn remove_execute(calling_info: &CallingInfo, query: &AssetMap) -> Result<()> {
     let mut db_data = common::into_db_map(query);
     if query.get(&Tag::GroupId).is_some() {
         common::add_group(calling_info, &mut db_data);
@@ -95,4 +94,23 @@ pub(crate) fn remove(calling_info: &CallingInfo, query: &AssetMap) -> Result<()>
     inform_asset_ext(calling_info, query);
 
     Ok(())
+}
+
+pub(crate) fn remove(calling_info: &CallingInfo, query: &AssetMap) -> Result<()> {
+    check_arguments(query, calling_info).map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
+
+    match remove_execute(calling_info, query) {
+        Err(e) if e.code == ErrCode::NotFound => {
+            // The data may belong to an old app id of the caller bundle:
+            // trigger the upgrade of both the DE and the CE databases, then
+            // retry the operation with the current identity; the original
+            // error is returned if no upgrade happened.
+            match old_appid_upgrade::try_upgrade_old_data(calling_info, query, &e, "remove_by_old_app_id") {
+                Ok(()) => remove_execute(calling_info, query),
+                Err(_) => Err(e),
+
+            }
+        },
+        other => other,
+    }
 }

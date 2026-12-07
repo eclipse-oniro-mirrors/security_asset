@@ -16,6 +16,8 @@
 #include "bms_wrapper.h"
 
 #include <cstring>
+#include <algorithm>
+#include <sstream>
 #include "securec.h"
 
 #include "accesstoken_kit.h"
@@ -248,6 +250,7 @@ int32_t ProcessDeveloperId(AssetGroupInfo &assetGroupInfo, Asset_Blob *developer
 
     return ASSET_SUCCESS;
 }
+
 } // namespace
 
 int32_t GetCallingProcessInfo(uint32_t userId, uint64_t uid, ProcessInfo *processInfo, bool preload)
@@ -401,3 +404,78 @@ int32_t GetCallingHapGroups(uint64_t uid, MutAssetBlobArrayChangeable *groupIds,
     return ProcessDeveloperId(assetGroupInfo, developerId);
 }
 
+int32_t MatchOldAppIds(const char *bundleName, int32_t userId,
+    ConstAssetBlob *appIds, Asset_Blob *matches)
+{
+    if (bundleName == nullptr || appIds == nullptr || appIds->data == nullptr
+        || matches == nullptr || matches->data == nullptr || matches->size == 0) {
+        LOGE("[FATAL]Invalid bundle name, app ids or matches buffer.");
+        return ASSET_INVALID_ARGUMENT;
+    }
+    // Parse the input blob: the app ids are separated by '\n'.
+    std::string input(reinterpret_cast<const char *>(appIds->data), appIds->size);
+    std::vector<std::string> idList;
+    std::string id;
+    std::stringstream idStream(input);
+    while (std::getline(idStream, id, '\n')) {
+        if (!id.empty()) {
+            idList.push_back(id);
+        }
+    }
+    if (idList.size() > matches->size) {
+        LOGE("[FATAL]The matches buffer is too small. Expect count: %{public}zu, actual size: %{public}u",
+            idList.size(), matches->size);
+        return ASSET_OUT_OF_MEMORY;
+    }
+    auto bundleMgr = GetBundleMgr();
+    if (bundleMgr == nullptr) {
+        LOGE("[FATAL]bundleMgr is nullptr, please check.");
+        return ASSET_BMS_ERROR;
+    }
+    // The old app ids are not gated by the query flags, query the bundle info
+    // with the default flag by the given bundle name directly.
+    AppExecFwk::BundleInfo bundleInfo;
+    int32_t ret = bundleMgr->GetBundleInfoV9(std::string(bundleName),
+        static_cast<int32_t>(GetBundleInfoFlag::GET_BUNDLE_INFO_DEFAULT), bundleInfo, userId);
+    if (ret != ERR_OK) {
+        LOGE("[FATAL]GetBundleInfoV9 failed. bundleName: %{public}s, ret: %{public}d", bundleName, ret);
+        return ASSET_BMS_ERROR;
+    }
+    // Write one match byte per app id: 1 if it belongs to the old app ids, 0 otherwise.
+    for (size_t i = 0; i < idList.size(); i++) {
+        matches->data[i] = std::find(bundleInfo.oldAppIds.begin(), bundleInfo.oldAppIds.end(),
+            idList[i]) != bundleInfo.oldAppIds.end() ? 1 : 0;
+    }
+    return ASSET_SUCCESS;
+}
+
+int32_t GetBundleAppId(const char *bundleName, int32_t userId, Asset_Blob *appId)
+{
+    if (bundleName == nullptr || appId == nullptr || appId->data == nullptr || appId->size == 0) {
+        LOGE("[FATAL]Invalid bundle name or app id buffer.");
+        return ASSET_INVALID_ARGUMENT;
+    }
+    auto bundleMgr = GetBundleMgr();
+    if (bundleMgr == nullptr) {
+        LOGE("[FATAL]bundleMgr is nullptr, please check.");
+        return ASSET_BMS_ERROR;
+    }
+    AppExecFwk::BundleInfo bundleInfo;
+    int32_t ret = bundleMgr->GetBundleInfoV9(std::string(bundleName),
+        static_cast<int32_t>(GetBundleInfoFlag::GET_BUNDLE_INFO_DEFAULT), bundleInfo, userId);
+    if (ret != ERR_OK) {
+        LOGE("[FATAL]GetBundleInfoV9 failed. bundleName: %{public}s, ret: %{public}d", bundleName, ret);
+        return ASSET_BMS_ERROR;
+    }
+    if (bundleInfo.appId.size() > appId->size) {
+        LOGE("[FATAL]The app id buffer is too small. Expect size: %{public}zu, actual size: %{public}u",
+            bundleInfo.appId.size(), appId->size);
+        return ASSET_OUT_OF_MEMORY;
+    }
+    if (memcpy_s(appId->data, appId->size, bundleInfo.appId.c_str(), bundleInfo.appId.size()) != EOK) {
+        LOGE("[FATAL]Copy the app id failed.");
+        return ASSET_OUT_OF_MEMORY;
+    }
+    appId->size = bundleInfo.appId.size();
+    return ASSET_SUCCESS;
+}

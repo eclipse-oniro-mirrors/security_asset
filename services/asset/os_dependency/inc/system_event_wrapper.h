@@ -58,6 +58,7 @@ typedef void (*OnConnectivityChange)(void);
 typedef void (*OnDataShareReady)(void);
 typedef void (*OnUserSwitched)(int32_t);
 typedef void (*OnUninstallDataCleared)(int32_t, const char *, const char *, int32_t, const char *, const char *);
+typedef void (*OnPackageChanged)(int32_t, const char *, int32_t);
 
 typedef struct {
     OnPackageRemoved onPackageRemoved;
@@ -70,6 +71,7 @@ typedef struct {
     OnDataShareReady onDataShareReady;
     OnUserSwitched onUserSwitched;
     OnUninstallDataCleared onUninstallDataCleared;
+    OnPackageChanged onPackageChanged;
 } EventCallBack;
 
 #ifdef __cplusplus

@@ -86,6 +86,11 @@ pub const PARAM_NAME_USER_ID: &str = "osAccount";
 /// param name for app index
 pub const PARAM_NAME_APP_INDEX: &str = "AppIndex";
 
+/// The aad used to re-encrypt the data for the new owner in the WrapData event
+/// of the old app id data upgrade. The plugin side identifies this new key.
+/// The clone app upgrade keeps using PARAM_NAME_APP_INDEX.
+pub const PARAM_NAME_APP_NEW_AAD: &str = "NewAAD";
+
 /// param name for owner type
 pub const PARAM_NAME_OWNER_TYPE: &str = "OwnerType";
 

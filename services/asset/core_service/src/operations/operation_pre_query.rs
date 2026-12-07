@@ -28,6 +28,7 @@ use asset_db_operator::{
 };
 
 use crate::operations::common::check_group_validity;
+use crate::operations::old_appid_upgrade;
 
 const OPTIONAL_ATTRS: [Tag; 1] = [Tag::AuthValidityPeriod];
 const DEFAULT_AUTH_VALIDITY_IN_SECS: u32 = 60;
@@ -75,9 +76,7 @@ fn query_key_attrs(calling_info: &CallingInfo, db_data: &DbMap, attrs: &AssetMap
     }
 }
 
-pub(crate) fn pre_query(calling_info: &CallingInfo, query: &AssetMap) -> Result<Vec<u8>> {
-    check_arguments(query, calling_info).map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
-
+fn pre_query_execute(calling_info: &CallingInfo, query: &AssetMap) -> Result<Vec<u8>> {
     let mut db_data = common::into_db_map(query);
     if query.get(&Tag::GroupId).is_some() {
         common::add_group(calling_info, &mut db_data);
@@ -100,4 +99,23 @@ pub(crate) fn pre_query(calling_info: &CallingInfo, query: &AssetMap) -> Result<
     crypto_manager.lock().unwrap().add(crypto).map_err(|e| macros_lib::track_error!(e,
         macros_lib::hisysevent::function!()))?;
     Ok(challenge)
+}
+
+pub(crate) fn pre_query(calling_info: &CallingInfo, query: &AssetMap) -> Result<Vec<u8>> {
+    check_arguments(query, calling_info).map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
+
+    match pre_query_execute(calling_info, query) {
+        Err(e) if e.code == ErrCode::NotFound => {
+            // The data may belong to an old app id of the caller bundle:
+            // trigger the upgrade of both the DE and the CE databases, then
+            // retry the operation with the current identity; the original
+            // error is returned if no upgrade happened.
+            match old_appid_upgrade::try_upgrade_old_data(calling_info, query, &e, "pre_query_by_old_app_id") {
+                Ok(()) => pre_query_execute(calling_info, query),
+                Err(_) => Err(e),
+
+            }
+        },
+        other => other,
+    }
 }
