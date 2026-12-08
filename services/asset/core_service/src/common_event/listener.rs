@@ -263,6 +263,7 @@ fn delete_data_by_owner(
 }
 
 pub(crate) extern "C" fn on_package_removed(package_info: PackageInfoFfi) {
+    let _counter_user = AutoCounter::new();
     delete_data_by_owner(package_info.user_id, package_info.owner, package_info.developer_id, package_info.group_ids);
 
     let bundle_name: Vec<u8> = unsafe {

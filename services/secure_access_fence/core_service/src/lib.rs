@@ -27,7 +27,7 @@ use system_ability_fwk::{
 };
 use ylong_runtime::builder::RuntimeBuilder;
 
-use saf_common::{Counter, TaskManager};
+use saf_common::{AutoCounter, Counter, TaskManager};
 use saf_definition::{macros_lib, ErrCode, Result, CliInfo, VerifyTicketInfo,
     PermissionQuery, RemoteAuthPackage, RemoteUserAuthResults, RemoteInfo, TaskIdentity, TaskIdentityInfo};
 use saf_ipc::SA_ID;
@@ -237,6 +237,7 @@ impl Ability for SAFAbility {
 
     fn on_extension(&self, extension: String, data: &mut MsgParcel, reply: &mut MsgParcel) -> i32 {
         logi!("SAF on_extension, extension is {}", extension);
+        let _counter_user = AutoCounter::new();
         if let Ok(load) = SAFPlugin::get_instance().load_plugin() {
             match load.on_sa_extension(extension, data, reply) {
                 Ok(()) => logi!("process sa extension event success."),
