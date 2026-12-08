@@ -492,7 +492,9 @@ pub struct TaskIdentityInfo {
     pub execute_type: ExecuteType,
     /// Whether screen-lock execution is allowed.
     pub allow_screen_lock_execution: bool,
-    /// Allowable duration for delayed execution, in milliseconds (0, 86400000].
+    /// Allowable duration for delayed execution, in milliseconds:
+    /// -1 (no limit), 0 (default 86400000) or (0, 86400000].
+    /// DELAYED tasks are always treated as -1 (no limit) regardless of this value.
     pub allowable_duration: i32,
     /// IAM auth token bytes; empty when no authentication is required.
     pub auth_token: Vec<u8>,

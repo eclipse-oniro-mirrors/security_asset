@@ -131,12 +131,12 @@ interface OHOS.Security.SAF.ISecureAccessFence {
     /**
      * @brief Generate a random challenge for task-level authorization.
      * @param taskIdentityInfo Task identity info.
-     * @param challenge Output random challenge bytes (each byte as an int32 element).
+     * @param challenge Output random challenge bytes.
      * @param resultCode Error code output (0 for success).
      */
     [ipccode 12] void GenerateTaskChallenge(
         [in] TaskIdentityInfo taskIdentityInfo,
-        [out] List<int> challenge,
+        [out] unsigned char[] challenge,
         [out] int resultCode
     );
 
@@ -166,13 +166,13 @@ interface OHOS.Security.SAF.ISecureAccessFence {
      * @brief Retrieve auth token by task id.
      * @param uid Task owner's application uid.
      * @param taskId Task id to retrieve auth token for.
-     * @param authToken Output auth token bytes (each byte as an int32 element; empty for low-risk tasks).
+     * @param authToken Output auth token bytes (empty for low-risk tasks).
      * @param resultCode Error code output (0 for success).
      */
     [ipccode 15] void RetrieveAuthTokenByTaskId(
         [in] unsigned int uid,
         [in] String taskId,
-        [out] List<int> authToken,
+        [out] unsigned char[] authToken,
         [out] int resultCode
     );
 
@@ -435,11 +435,14 @@ interface OHOS.Security.SAF.ISecureAccessFence {
      * than by the app that owns the credential.
      *
      * @param toolInfo Identity of the tool to query.
+     * @param callingUid UID used to resolve the storage account when the IPC
+     *        calling UID is 0 (caller has no identity of its own).
      * @param toolCredentialInfos Tool credential info list (output parameter).
      * @param resultCode Error code output (0 for success).
      */
     [ipccode 1308] void GetToolCredential(
         [in] ToolInfo toolInfo,
+        [in] int callingUid,
         [out] List<ToolCredentialInfo> toolCredentialInfos,
         [out] int resultCode
     );

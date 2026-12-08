@@ -53,12 +53,13 @@ int32_t CredentialApiProbe()
 //   - SAF_ERR_IPC_ERROR / SAF_ERR_IPC_SEND_REQUEST_FAIL : transport failure.
 //
 // Additionally, every credential method shares the same service-side pre-gate
-// (Counter -> CheckSignaturePermission -> CheckIsSystemHap ->
-// ResolveCredentialStorageContext). When that gate rejects in this environment
-// (e.g. the test binary runs under a UID that maps to osAccountId < 100, so
-// ResolveCredentialStorageContext returns SAF_ERR_INVALID_ARGS), every method
-// returns that same code. The probe below goes through the identical gate, so
-// its non-SUCCESS result is exactly the code the other methods will return.
+// (Counter -> CheckSignaturePermission -> CheckIsSystemHap). The caller's OS
+// account is resolved after that gate but is not itself a gate: account 0 (the
+// mapping of root/system/native caller UIDs) is a valid storage context. When
+// the pre-gate rejects in this environment (e.g. the test binary lacks
+// ACCESS_SECURE_FENCE for the permission-gated methods), every method returns
+// that same code. The probe below goes through the identical gate, so its
+// non-SUCCESS result is exactly the code the other methods will return.
 bool IsBackendUnavailable(int32_t ret)
 {
     int32_t probe = CredentialApiProbe();
@@ -89,6 +90,7 @@ void ExpectSuccessArgInvalidOrUnavailable(int32_t ret)
 
 // Shared test constants
 constexpr uint64_t TEST_AGENT_TOKEN_ID = 123456789ULL;
+constexpr int32_t TEST_CALLING_UID = 3012;
 constexpr char TEST_SUBJECT_ID[] = "test-subject-001";
 constexpr char TEST_PROVIDER[] = "openai";
 constexpr char TEST_BASE_URL[] = "https://api.openai.com/v1";
@@ -554,7 +556,7 @@ HWTEST_F(SafCredentialTest, GetToolCredential_001, TestSize.Level0)
     info.agentTokenId = TEST_AGENT_TOKEN_ID;
     info.subjectId = TEST_SUBJECT_ID;
     std::vector<ToolCredentialInfo> out;
-    int32_t ret = cred.GetToolCredential(info, out);
+    int32_t ret = cred.GetToolCredential(info, TEST_CALLING_UID, out);
     LOGI("GetToolCredential ret=%{public}d outSize=%{public}zu", ret, out.size());
     for (size_t i = 0; i < out.size(); ++i) {
         LOGI("GetToolCredential out[%{public}zu]: envName=%{public}s credentialValue=%{public}s",
@@ -577,7 +579,7 @@ HWTEST_F(SafCredentialTest, GetToolCredential_002, TestSize.Level0)
     info.agentTokenId = TEST_AGENT_TOKEN_ID;
     info.subjectId = "";
     std::vector<ToolCredentialInfo> out;
-    int32_t ret = cred.GetToolCredential(info, out);
+    int32_t ret = cred.GetToolCredential(info, TEST_CALLING_UID, out);
     LOGI("GetToolCredential ret=%{public}d outSize=%{public}zu", ret, out.size());
     ExpectSuccessArgInvalidOrUnavailable(ret);
     LOGI("GetToolCredential_002 end");

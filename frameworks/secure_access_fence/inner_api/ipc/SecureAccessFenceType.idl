@@ -181,10 +181,10 @@ struct TaskIdentityInfo {
     ExecuteType executeType;
     /** Whether the task is allowed to execute while the screen is locked. */
     boolean allowScreenLockExecution;
-    /** Allowable duration for delayed execution. */
+    /** Allowable duration for delayed execution in milliseconds: -1 means no limit; 0 means default 86400000; otherwise must be in (0, 86400000]. DELAYED tasks always use -1 (no limit) regardless of this value. */
     int allowableDuration;
-    /** IAM auth token bytes (each byte as an int32 element); empty when no authentication is required. */
-    List<int> authToken;
+    /** IAM auth token bytes; empty when no authentication is required. */
+    unsigned char[] authToken;
 };
 
 struct UserAuthResult {

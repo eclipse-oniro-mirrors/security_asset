@@ -16,6 +16,7 @@
 #ifndef SAF_ASSET_NAPI_COMMON_H
 #define SAF_ASSET_NAPI_COMMON_H
 
+#include <cstdint>
 #include <vector>
 
 #include "napi/native_api.h"
@@ -43,6 +44,9 @@ namespace SAF_ASSET_COMMON {
 constexpr size_t MAX_TASK_ID_LEN = 256;
 constexpr size_t MAX_AUTH_TOKEN_SIZE = 1024;
 constexpr size_t MAX_REVOKE_TASK_IDS = 100;
+// -1 maps to IAM INFINITE_DURATION (verifyAuthToken without time limit).
+constexpr int32_t NO_LIMIT_ALLOWABLE_DURATION = -1;
+// 24h cap is asset-side policy; IAM accepts longer values and no limit.
 constexpr int32_t MAX_ALLOWABLE_DURATION = 86400000;
 constexpr int32_t DEFAULT_ALLOWABLE_DURATION = 86400000;
 
@@ -187,7 +191,7 @@ napi_status NapiGetProperty(const napi_env env, napi_value object,
     SAF::TaskIdentity &taskIdentity);
 
 napi_status NapiGetProperty(const napi_env env, napi_value object,
-    std::vector<int32_t> &values);
+    std::vector<uint8_t> &values);
 
 napi_status NapiGetProperty(const napi_env env, napi_value object,
     std::vector<std::string> &values);

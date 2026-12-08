@@ -492,6 +492,18 @@ impl<'a> Table<'a> {
     /// let condition_value = Value::Number(2);
     /// let ret = table.delete_with_specific_cond(specific_cond, condition_value);
     /// ```
+    /// Delete the rows by their ids in one statement, reusing the specific-cond
+    /// deletion path.
+    pub(crate) fn delete_rows_by_ids(&self, row_ids: &[u32]) -> Result<i32> {
+        if row_ids.is_empty() {
+            return Ok(0);
+        }
+        let placeholders = vec!["?"; row_ids.len()].join(",");
+        let cond = format!("{} in ({})", column::ID, placeholders);
+        let values: Vec<Value> = row_ids.iter().map(|id| Value::Number(*id)).collect();
+        self.delete_with_specific_cond(&cond, &values)
+    }
+
     pub(crate) fn delete_with_specific_cond(&self, specific_cond: &str, condition_value: &[Value]) -> Result<i32> {
         let sql: String = format!("delete from {} where {}", self.table_name, specific_cond);
         let stmt = Statement::prepare(&sql, self.db)?;
@@ -919,6 +931,51 @@ impl<'a> Table<'a> {
             Ok(()) => trans.commit(),
             Err(e) => {
                 trans.rollback()?;
+                Err(e)
+            }
+        }
+    }
+    
+
+    /// Atomically migrate a legacy row within a transaction: check the
+    /// uniqueness key (Owner, OwnerType, Alias) — if already occupied, the
+    /// legacy row is a duplicate and is deleted by its Id; if free, the row
+    /// is updated with the new cipher and the new owner. The db lock and the
+    /// transaction guarantee no other db operation can interleave between
+    /// the check and the action. Returns Ok(true) if the row was updated,
+    /// Ok(false) if it was deleted as a duplicate.
+    pub(crate) fn migrate_row(
+        &self,
+        row_id: u32,
+        update_data: &DbMap,
+        unique_check: &DbMap,
+    ) -> Result<bool> {
+        let mut trans = Transaction::new(self.db);
+        trans.begin()?;
+
+        let result = (|| -> Result<bool> {
+            // Check whether the uniqueness key is already occupied.
+            if self.is_data_exists(unique_check, false)? {
+                // Occupied: the legacy row is a duplicate, delete it.
+                let mut del_condition = DbMap::new();
+                del_condition.insert_attr(column::ID, row_id);
+                self.delete_row(&del_condition, None, false)?;
+                return Ok(false);
+            }
+            // Free: update the legacy row with the new cipher and owner.
+            let mut upd_condition = DbMap::new();
+            upd_condition.insert_attr(column::ID, row_id);
+            self.update_row(&upd_condition, false, update_data)?;
+            Ok(true)
+        })();
+
+        match result {
+            Ok(_) => {
+                trans.commit()?;
+                result
+            }
+            Err(e) => {
+                let _ = trans.rollback();
                 Err(e)
             }
         }

@@ -148,7 +148,7 @@ public:
                                          CredentialBatchResult &result, int32_t &resultCode) = 0;
     virtual int32_t DeleteToolCredential(const std::vector<ToolCredential> &toolCredentials,
                                          CredentialBatchResult &result, int32_t &resultCode) = 0;
-    virtual int32_t GetToolCredential(const ToolInfo &toolInfo,
+    virtual int32_t GetToolCredential(const ToolInfo &toolInfo, int32_t callingUid,
                                       std::vector<ToolCredentialInfo> &toolCredentialInfos,
                                       int32_t &resultCode) = 0;
 };

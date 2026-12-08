@@ -73,6 +73,11 @@ const char *GetCeUpgradeInfo();
 
 int32_t IsDbInCeRemoveList(const char *db_name, bool *is_in_list);
 
+int32_t MatchOldAppIds(const char *bundleName, int32_t userId,
+    ConstAssetBlob *appIds, Asset_Blob *matches);
+
+int32_t GetBundleAppId(const char *bundleName, int32_t userId, Asset_Blob *appId);
+
 #ifdef __cplusplus
 }
 #endif

@@ -199,12 +199,12 @@ public:
      * @brief Generate a random challenge for task-level authorization.
      *
      * @param taskIdentityInfo Task identity info.
-     * @param challenge Output challenge bytes (each byte as an int32 element).
+     * @param challenge Output challenge bytes.
      * @return Returns 0 on success, or error code on failure.
      */
     static int32_t GenerateTaskChallenge(
         const TaskIdentityInfo &taskIdentityInfo,
-        std::vector<int32_t> &challenge);
+        std::vector<uint8_t> &challenge);
 
     /**
      * @brief Generate a task identity for task-level authorization.
@@ -230,9 +230,7 @@ public:
      *
      * @param uid Task owner's application uid (uint32_t).
      * @param taskId Task id to retrieve auth token for.
-     * @param authToken Output auth token bytes (empty for low-risk tasks). Internal
-     *                   IPC payload stays List<int> (i32 per byte); converted to
-     *                   uint8_t at this boundary.
+     * @param authToken Output auth token bytes (empty for low-risk tasks).
      * @return Returns 0 on success, or error code on failure.
      */
     static int32_t RetrieveAuthTokenByTaskId(

@@ -209,7 +209,7 @@ HWTEST_F(SafAgentFenceTaskIdentityNdkTest, GenerateTaskChallengeTest001, TestSiz
 {
     TaskIdentityInfo info = MakeLowRiskInfo("ndk_challenge_001", 3600);
 
-    std::vector<int32_t> challenge;
+    std::vector<uint8_t> challenge;
     int32_t result = SafAgentFence::GenerateTaskChallenge(info, challenge);
     EXPECT_EQ(result, SAF_SUCCESS);
     EXPECT_EQ(challenge.size(), 32u);
@@ -222,7 +222,7 @@ HWTEST_F(SafAgentFenceTaskIdentityNdkTest, GenerateTaskChallengeTest002, TestSiz
 {
     TaskIdentityInfo info = MakeDelayedInfo("ndk_challenge_002", -1);
 
-    std::vector<int32_t> challenge;
+    std::vector<uint8_t> challenge;
     int32_t result = SafAgentFence::GenerateTaskChallenge(info, challenge);
     EXPECT_EQ(result, SAF_SUCCESS);
     EXPECT_EQ(challenge.size(), 32u);
@@ -235,12 +235,12 @@ HWTEST_F(SafAgentFenceTaskIdentityNdkTest, GenerateTaskChallengeTest003, TestSiz
 {
     TaskIdentityInfo info = MakeLowRiskInfo("ndk_challenge_003", 3600);
 
-    std::vector<int32_t> challenge1;
+    std::vector<uint8_t> challenge1;
     int32_t result1 = SafAgentFence::GenerateTaskChallenge(info, challenge1);
     EXPECT_EQ(result1, SAF_SUCCESS);
     EXPECT_EQ(challenge1.size(), 32u);
 
-    std::vector<int32_t> challenge2;
+    std::vector<uint8_t> challenge2;
     int32_t result2 = SafAgentFence::GenerateTaskChallenge(info, challenge2);
     EXPECT_EQ(result2, SAF_SUCCESS);
     EXPECT_EQ(challenge2.size(), 32u);

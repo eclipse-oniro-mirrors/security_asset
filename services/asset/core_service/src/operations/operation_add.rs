@@ -26,7 +26,7 @@ use asset_db_operator::{
     types::{column, DbMap, DB_DATA_VERSION},
 };
 use asset_definition::{
-    macros_lib, Accessibility, AssetMap, AuthType, ConflictResolution, ErrCode, Extension, LocalStatus, Result,
+    macros_lib, Accessibility, AssetError, AssetMap, AuthType, ConflictResolution, ErrCode, Extension, LocalStatus, Result,
     SyncStatus, SyncType, Tag, Value,
 };
 use asset_log::logw;
@@ -36,6 +36,7 @@ use asset_utils::time;
 use crate::operations::common::{
     check_group_validity, check_storage_threshold, inform_asset_ext, update_cloud_sync_status,
 };
+use crate::operations::old_appid_upgrade;
 
 extern "C" {
     fn CheckSystemHapPermission() -> bool;
@@ -166,7 +167,22 @@ fn local_add(attributes: &AssetMap, calling_info: &CallingInfo) -> Result<()> {
     let mut db = Database::build(calling_info, db_key)
         .map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
 
-    if db.is_data_exists(&query, false).map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))? {
+    let mut data_exists = db.is_data_exists(&query, false)
+        .map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
+    if !data_exists {
+        // The data does not exist under the current owner, but it may belong to
+        // an old app id of the caller bundle: upgrade it to the current owner
+        // before inserting, so the insert does not create a duplicate.
+        let upgrade_err =
+            AssetError::new(ErrCode::NotFound, "add data not exists".to_string(), "");
+        if old_appid_upgrade::try_upgrade_old_data(calling_info, attributes, &upgrade_err,
+            "add_by_old_app_id").is_ok() {
+            // The upgrade migrated the old data: re-check the existence.
+            data_exists = db.is_data_exists(&query, false)
+                .map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
+        }
+    }
+    if data_exists {
         resolve_conflict(calling_info, &mut db, attributes, &query, &mut db_data)
             .map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
     } else {

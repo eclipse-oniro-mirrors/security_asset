@@ -26,6 +26,7 @@ use asset_definition::{macros_lib, AssetMap, ErrCode, Extension, LocalStatus, Re
 use asset_utils::time;
 
 use crate::operations::common::{check_group_validity, inform_asset_ext, update_cloud_sync_status};
+use crate::operations::old_appid_upgrade;
 
 fn encrypt(calling_info: &CallingInfo, db_data: &DbMap) -> Result<Vec<u8>> {
     let secret_key = common::build_secret_key(calling_info, db_data).map_err(|e| macros_lib::track_error!(e,
@@ -101,10 +102,7 @@ fn upgrade_to_latest_version(origin_db_data: &mut DbMap, update_db_data: &mut Db
     update_db_data.insert_attr(column::VERSION, DB_DATA_VERSION);
 }
 
-pub(crate) fn update(calling_info: &CallingInfo, query: &AssetMap, update: &AssetMap) -> Result<()> {
-    check_arguments(query, update, calling_info).map_err(|e| macros_lib::track_error!(e,
-        macros_lib::hisysevent::function!()))?;
-
+fn update_execute(calling_info: &CallingInfo, query: &AssetMap, update: &AssetMap) -> Result<()> {
     let mut query_db_data = common::into_db_map(query);
     if query.get(&Tag::GroupId).is_some() {
         common::add_group(calling_info, &mut query_db_data);
@@ -159,4 +157,23 @@ pub(crate) fn update(calling_info: &CallingInfo, query: &AssetMap, update: &Asse
     inform_asset_ext(calling_info, update);
 
     Ok(())
+}
+
+pub(crate) fn update(calling_info: &CallingInfo, query: &AssetMap, update: &AssetMap) -> Result<()> {
+    check_arguments(query, update, calling_info).map_err(|e| macros_lib::track_error!(e,
+        macros_lib::hisysevent::function!()))?;
+
+    match update_execute(calling_info, query, update) {
+        Err(e) if e.code == ErrCode::NotFound => {
+            // The data may belong to an old app id of the caller bundle:
+            // trigger the upgrade of both the DE and the CE databases, then
+            // retry the operation with the current identity; the original
+            // error is returned if no upgrade happened.
+            match old_appid_upgrade::try_upgrade_old_data(calling_info, query, &e, "update_by_old_app_id") {
+                Ok(()) => update_execute(calling_info, query, update),
+                Err(_) => Err(e),
+            }
+        },
+        other => other,
+    }
 }
