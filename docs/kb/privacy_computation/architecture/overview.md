@@ -29,6 +29,17 @@
 
 `privacySearch` 恒为本地路径：NAPI 直接调协议库 `PrivacySearch`，不经 IPC。
 
+三个配置职责独立：asset_privacy_computation_supported为出海功能策略，关闭时三个NAPI入口直接拒绝；
+asset_enable_privacy_computation_config非空时一、三接口走闭源，为空时走Asset SA软路径；
+asset_privacy_he_supported仅根据产品是否同时包含HiFHE和openHiTLS决定软HE能力。
+协议库、NAPI、IPC客户端与SA保留既有构建和调用结构；仅条件加入三方依赖和HiFHE适配源码。
+SoftHeEngine包装边界通过正向支持宏选择真实实现或返回后端不可用，不建立独立空引擎库或SA桩。
+SA和协议入口不预判HE能力，保留正常身份解析、根密钥及派生流程，纯后处理继续可用。
+默认引擎正常注册并校验协议参数，缺依赖的Encrypt、Decrypt、CreateEvaluation在包装层返回不可用码。
+错误经正常调用链映射为24000017；到达桩前的参数、身份或HUKS失败仍保留原错误语义。
+出海功能策略优先生效；策略允许时，缺REE侧HE不影响闭源一、三接口，但第二接口仍因缺HE返回不可用。
+不存在把功能策略与HE能力合并后统一拒绝三个接口的综合开关。
+
 ## 数据流（AssetSA 路由）
 
 ```
@@ -74,6 +85,10 @@ JS 应用
 | HE 引擎与 hifhe 适配 | `test/asset/unittest/privacy_he/` |
 | IPC 序列化（Rust） | `test/asset/unittest/privacy_ipc/` |
 | HUKS 种子派生 | `test/asset/unittest/privacy_root/` |
+| 能力不可用的集成入口 | `test/asset/unittest/privacy_unavailable/` |
+
+测试能力条件统一放在根asset_bin_test聚合入口：支持时加入完整测试，缺少HE部件时加入不可用测试。
+各测试目录直接声明目标，不重复判断产品能力。直接指定完整测试目标要求产品具备对应依赖。
 
 ## 相关主题
 

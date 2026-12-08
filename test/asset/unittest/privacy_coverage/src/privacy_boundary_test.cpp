@@ -333,6 +333,7 @@ HWTEST_F(PrivacyBoundaryTest, GetterExceptionIsPreservedAndErrorsAreMapped, Test
         EXPECT_NE(GetErrorMessage(mapped), nullptr);
         EXPECT_EQ(mapped == 0, code == 0);
     }
+    EXPECT_EQ(MapProtocolError(PRIVACY_PROTOCOL_BACKEND_UNAVAILABLE), PRIVACY_COMPUTATION_UNAVAILABLE);
     for (const auto code : {PRIVACY_COMPUTATION_OUT_OF_MEMORY, PRIVACY_COMPUTATION_ACCOUNT_ERROR}) {
         EXPECT_NE(GetErrorMessage(code), nullptr);
     }

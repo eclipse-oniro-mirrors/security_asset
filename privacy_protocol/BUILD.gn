@@ -11,6 +11,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import("//base/security/asset/config.gni")
 import("//build/ohos.gni")
 
 config("privacy_protocol_public_config") {
@@ -36,7 +37,6 @@ ohos_static_library("privacy_protocol") {
     "core/src/privacy_protocol_impl.cpp",
     "crypto/src/openssl_crypto_provider.cpp",
     "he/src/he_key_deriver.cpp",
-    "he/src/hifhe_adapter.cpp",
     "he/src/soft_he_engine.cpp",
     "protocol/src/protocol_codec.cpp",
     "protocol/src/protocol_encoder.cpp",
@@ -47,11 +47,19 @@ ohos_static_library("privacy_protocol") {
   external_deps = [
     "bounds_checking_function:libsec_shared",
     "hilog:libhilog",
-    "hifhe:libhifhe",
-    "openhitls:openhitls_bsl",
-    "openhitls:openhitls_crypto",
     "openssl:libcrypto_shared",
   ]
+
+  cflags = []
+  if (asset_privacy_he_supported) {
+    sources += [ "he/src/hifhe_adapter.cpp" ]
+    external_deps += [
+      "hifhe:libhifhe",
+      "openhitls:openhitls_bsl",
+      "openhitls:openhitls_crypto",
+    ]
+    cflags += [ "-DASSET_SUPPORT_PRIVACY_HE" ]
+  }
 
   cflags_cc = [
     "-std=c++17",

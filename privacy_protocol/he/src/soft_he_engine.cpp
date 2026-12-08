@@ -14,7 +14,9 @@
  */
 
 #include "soft_he_engine.h"
+#ifdef ASSET_SUPPORT_PRIVACY_HE
 #include "hifhe_adapter.h"
+#endif
 #include "protocol_mapper.h"
 #include "provider_registry.h"
 #include "privacy_error_code.h"
@@ -40,6 +42,7 @@ bool SoftHeEngine::IsCompatible(const ProtocolParams &params) const noexcept
            params.plainModulus == kDefaultPlainModulus && params.polyModulusDegree == kDefaultPolyModulusDegree;
 }
 
+#ifdef ASSET_SUPPORT_PRIVACY_HE
 int32_t SoftHeEngine::Encrypt(const Slots &slots, const ProtocolParams &params, const HeSeed &seed,
                               Bytes &output) const noexcept
 {
@@ -168,6 +171,41 @@ int32_t SoftHeEngine::CreateEvaluation(const Bytes &ciphertext,
     evaluation = std::move(result);
     return PRIVACY_PROTOCOL_SUCCESS;
 }
+
+#else
+
+int32_t SoftHeEngine::Encrypt(const Slots &slots, const ProtocolParams &params, const HeSeed &seed,
+    Bytes &output) const noexcept
+{
+    (void)slots;
+    (void)params;
+    (void)seed;
+    (void)output;
+    LOGE("Privacy HE Encrypt is unavailable in this product");
+    return PRIVACY_PROTOCOL_BACKEND_UNAVAILABLE;
+}
+
+int32_t SoftHeEngine::Decrypt(const Bytes &ciphertext, const ProtocolParams &params, const HeSeed &seed,
+    Slots &output) const noexcept
+{
+    (void)ciphertext;
+    (void)params;
+    (void)seed;
+    (void)output;
+    LOGE("Privacy HE Decrypt is unavailable in this product");
+    return PRIVACY_PROTOCOL_BACKEND_UNAVAILABLE;
+}
+
+int32_t SoftHeEngine::CreateEvaluation(const Bytes &ciphertext,
+    std::unique_ptr<HeEvaluation> &evaluation) const noexcept
+{
+    (void)ciphertext;
+    (void)evaluation;
+    LOGE("Privacy HE CreateEvaluation is unavailable in this product");
+    return PRIVACY_PROTOCOL_BACKEND_UNAVAILABLE;
+}
+
+#endif
 
 std::shared_ptr<const IHEEngine> GetSoftHeEngine() noexcept
 {
