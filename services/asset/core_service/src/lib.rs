@@ -330,6 +330,7 @@ impl Ability for AssetAbility {
 
     fn on_extension(&self, extension: String, data: &mut MsgParcel, reply: &mut MsgParcel) -> i32 {
         logi!("Asset on_extension, extension is {}", extension);
+        let _counter_user = AutoCounter::new();
         if extension == RSS_SA_EXTENSION {
             match on_preload_extension(data) {
                 Ok(()) => logi!("process preload extension event success."),

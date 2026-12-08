@@ -385,6 +385,7 @@ fn retain_data_on_keepdata_uninstall(package_info: PackageInfoFfi) {
 }
 
 pub(crate) extern "C" fn on_package_removed(package_info: PackageInfoFfi) {
+    let _counter_user = AutoCounter::new();
     if package_info.keepdata {
         // Retain the critical assets: record the keepdata marker and skip the
         // baseline deletion chain (db data, HUKS keys and plugin notification).

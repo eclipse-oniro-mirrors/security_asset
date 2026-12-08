@@ -18,6 +18,7 @@
 use std::{slice, collections::HashMap};
 use std::ffi::CStr;
 
+use saf_common::AutoCounter;
 use saf_log::{loge, logi};
 use saf_plugin::saf_plugin::SAFPlugin;
 
@@ -25,6 +26,7 @@ use crate::critical_manager::CriticalManager;
 use crate::CommonEventInfoFfi;
 
 pub(crate) extern "C" fn on_common_event(common_event_info: CommonEventInfoFfi) {
+    let _counter_user = AutoCounter::new();
     if let Ok(plugin) = SAFPlugin::get_instance().load_plugin() {
         let array = common_event_info.want;
         let want_vec = unsafe {
