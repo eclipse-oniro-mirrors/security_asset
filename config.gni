@@ -21,7 +21,7 @@ declare_args() {
   asset_build_mode = "full"
   # the config of privacy computation
   asset_enable_privacy_computation_config = ""
-  # Overseas products disable the feature: all three NAPI interfaces return unavailable.
+  # some products disable the feature: all three NAPI interfaces return unavailable.
   # This policy is independent of the closed-library route and the optional HE backend.
   asset_privacy_computation_supported = true
 
