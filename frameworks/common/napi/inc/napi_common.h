@@ -78,7 +78,7 @@ napi_status ValidateTaskIdentityInfo(const napi_env env, const SAF::TaskIdentity
 
 #define NAPI_THROW_BASE(env, condition, ret, code, message)             \
 if ((condition)) {                                                      \
-    LOGE("[FATAL][NAPI]%{public}s", (message));                         \
+    LOGE("[FATAL][NAPI]errCode:%{public}d, %{public}s", (code), (message));    \
     napi_throw((env), NapiCreateError((env), (code), (message)));         \
     return (ret);                                                       \
 }
