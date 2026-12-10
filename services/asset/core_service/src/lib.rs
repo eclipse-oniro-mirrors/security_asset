@@ -46,6 +46,7 @@ use asset_ipc::{SA_ID, deserialize};
 use asset_log::{loge, logi};
 use asset_plugin::asset_plugin::{AssetContext, AssetPlugin};
 
+mod appid_migration;
 mod common_event;
 mod data_size_mod;
 mod operations;
@@ -79,6 +80,7 @@ struct PackageInfo {
     developer_id: Option<String>,
     group_ids: Option<Vec<String>>,
     bundle_name: String,
+    app_identifier: String,
     keepdata: bool,
 }
 
@@ -90,6 +92,7 @@ struct PackageInfoFfi {
     developer_id: ConstAssetBlob,
     group_ids: ConstAssetBlobArray,
     bundle_name: ConstAssetBlob,
+    app_identifier: ConstAssetBlob,
     keepdata: bool,
 }
 
@@ -239,6 +242,7 @@ impl Ability for AssetAbility {
         if let Err(e) = RuntimeBuilder::new_multi_thread().worker_num(1).max_blocking_pool_size(1).build_global() {
             loge!("[WARNING]Ylong new global thread failed! {}", e);
         };
+        appid_migration::register_appid_migration_fn();
         let func_name = macros_lib::hisysevent::function!();
         let start = Instant::now();
         let _trace = TraceScope::trace(func_name);

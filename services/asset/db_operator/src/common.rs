@@ -180,7 +180,7 @@ fn check_if_need_addition_aad(attr: &str, map: &DbMap) -> bool {
     }
 }
 
-fn to_hex(bytes: &Vec<u8>) -> Result<Vec<u8>> {
+fn to_hex(bytes: &[u8]) -> Result<Vec<u8>> {
     let bytes_len = bytes.len();
     if bytes_len > MAX_LABEL_SIZE {
         return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
@@ -212,6 +212,19 @@ pub fn build_aad(attrs: &DbMap) -> Result<Vec<u8>> {
         }
         aad.push(b'_');
     }
+    Ok(aad)
+}
+
+/// Build the transitional AAD: the row AAD built by [build_aad] with the
+/// appIdentifier appended on top (spec R-3). This is the single place that
+/// constructs the marker-appended AAD: [build_aad] itself never reads the
+/// appIdentifier column, the value is always an explicit parameter.
+pub fn build_appid_aad(attrs: &DbMap, app_identifier: &[u8]) -> Result<Vec<u8>> {
+    let mut aad = build_aad(attrs)?;
+    aad.extend(format!("{}:", column::APP_IDENTIFIER).as_bytes());
+    aad.extend(to_hex(app_identifier).map_err(|e| macros_lib::track_error!(e,
+        macros_lib::hisysevent::function!()))?);
+    aad.push(b'_');
     Ok(aad)
 }
 

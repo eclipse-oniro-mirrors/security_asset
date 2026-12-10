@@ -39,6 +39,7 @@ typedef struct {
     Asset_Blob appId;
     Asset_Blob groupId;
     Asset_Blob developerId;
+    Asset_Blob appIdentifier; // only for HAP, NULL for native
 } HapInfo;
 
 typedef struct {
@@ -72,6 +73,12 @@ int32_t GetCallingHapGroups(uint64_t uid, MutAssetBlobArrayChangeable *groupIds,
 const char *GetCeUpgradeInfo();
 
 int32_t IsDbInCeRemoveList(const char *db_name, bool *is_in_list);
+
+/// Check whether the current IPC caller is the bundle manager service (the
+/// dlopen so is loaded inside the BMS process): the caller token type must
+/// be the native (system ability) type and the caller must run in the
+/// foundation process hosting BMS.
+bool IsCallerBms();
 
 int32_t MatchOldAppIds(const char *bundleName, int32_t userId,
     ConstAssetBlob *appIds, Asset_Blob *matches);

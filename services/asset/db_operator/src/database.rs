@@ -33,8 +33,9 @@ use asset_log::{loge, logi};
 use asset_utils::time;
 use lazy_static::lazy_static;
 
+use crate::common::{build_aad, build_secret_key};
 use crate::{
-    common::{build_secret_key, build_aad, get_query_condition},
+    common::{get_query_condition},
     database_file_upgrade::{check_and_split_db, construct_splited_db_name},
     database_util::{is_db_in_ce_remove_list, is_db_need_ce_unlock},
     statement::Statement,
@@ -42,8 +43,8 @@ use crate::{
     types::{
         column, sqlite_err_handle, sqlite_err_name, DbMap, QueryOptions, SqliteErr, TABLE_NAME,
         ADAPT_CLOUD_COLUMN_INFO, ADAPT_CLOUD_TABLE, COLUMN_INFO, COMBINE_COLUMN_INFO,
-        DB_UPGRADE_VERSION, DB_UPGRADE_VERSION_V0, DB_UPGRADE_VERSION_V1, DB_UPGRADE_VERSION_V2, DB_UPGRADE_VERSION_V3,
-        UPGRADE_COLUMN_INFO, UPGRADE_COLUMN_INFO_V2, UPGRADE_COLUMN_INFO_V3, UPGRADE_COLUMN_INFO_V4
+        DB_UPGRADE_VERSION, DB_UPGRADE_VERSION_V0, DB_UPGRADE_VERSION_V1, DB_UPGRADE_VERSION_V2, DB_UPGRADE_VERSION_V3, DB_UPGRADE_VERSION_V4,
+        UPGRADE_COLUMN_INFO, UPGRADE_COLUMN_INFO_V2, UPGRADE_COLUMN_INFO_V3, UPGRADE_COLUMN_INFO_V4, UPGRADE_COLUMN_INFO_V5,
     },
     process_batch_data::{parse_attr_in_array, add_not_null_column, into_db_map_with_column_names, 
         add_default_batch_update_attrs, check_invalid_tags
@@ -77,6 +78,10 @@ pub(crate) static OLD_DB_NAME: &str = "asset";
 lazy_static! {
     static ref SPLIT_DB_LOCK_MAP: Mutex<HashMap<i32, &'static UserDbLock>> = Mutex::new(HashMap::new());
     static ref USER_DB_LOCK_MAP: Mutex<HashMap<(i32, String), &'static UserDbLock>> = Mutex::new(HashMap::new());
+/// Injected migration function (set by core_service at startup to avoid
+/// circular dependency: db_operator cannot depend on asset_plugin).
+
+    pub static ref MIGRATION_FN: Mutex<Option<Arc<dyn Fn(&mut Database, &DbMap, &CallingInfo) -> Result<()> + Send + Sync>>> = Mutex::new(None);
     static ref DB_MAP: Mutex<HashMap<(i32, String), &'static mut Database>> = Mutex::new(HashMap::new());
 }
 
@@ -91,6 +96,31 @@ pub fn get_db_by_user_id_db_name(user_id: i32, db_name: String) -> Option<&'stat
         }
     }
     None
+}
+
+fn self_heal_appid(db: &mut Database, app_identifier: &[u8], calling_info: &CallingInfo) -> Result<()> {
+    let mut condition = DbMap::new();
+    condition.insert(column::APP_IDENTIFIER, Value::Bytes(app_identifier.to_vec()));
+    let table = Table::new(TABLE_NAME, db);
+    if let Ok(n) = table.count_datas(&condition, false) {
+        if n > 0 {
+            logi!("Self-heal: {} transitional entries found, migrating.", n);
+            // Clone the Arc to avoid holding the MIGRATION_FN lock across
+            // the row-by-row migration (which includes HUKS crypto, F3).
+            let callback = MIGRATION_FN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(migrate) = callback {
+                let results = db.query_datas(&vec![], &condition, None, false)?;
+                for data in results {
+                    if let Err(e) = migrate(db, &data, calling_info) {
+                        loge!("[FATAL]Self-heal: migrate row failed, code:{}, msg:{}", e.code as u32, e.msg);
+                    }
+                }
+            } else {
+                loge!("[FATAL]Self-heal: no migration callback registered.");
+            }
+        }
+    }
+    Ok(())
 }
 
 fn insert_db_to_db_map(user_id: i32, db_name: &str, db: Database) {
@@ -314,7 +344,15 @@ impl Database {
             // DE database needs trigger the upgrade action.
             check_and_split_db(calling_info.user_id())?;
         }
-        get_db(calling_info.user_id(), &construct_splited_db_name(calling_info, is_ce)?, &db_key)
+        let mut db = get_db(calling_info.user_id(), &construct_splited_db_name(calling_info, is_ce)?, &db_key)?;
+        // Self-heal: migrate transitional entries (APP_IDENTIFIER non-empty)
+        // back to the current APPID AAD (spec R-4, design ADR-6).
+        if let Some(app_identifier) = calling_info.app_identifier() {
+            if let Err(e) = self_heal_appid(&mut db, app_identifier, calling_info) {
+                loge!("[FATAL]Self-heal APPID migration failed, code:{}, msg:{}", e.code as u32, e.msg);
+            }
+        }
+        Ok(db)
     }
 
     /// Create a database from a file name.
@@ -541,7 +579,11 @@ impl Database {
                     }
                 },
                 DB_UPGRADE_VERSION_V3 => {
-                    self.restore_if_exec_fail(|e: &Table| e.upgrade(DB_UPGRADE_VERSION, UPGRADE_COLUMN_INFO))?;
+                    self.restore_if_exec_fail(|e: &Table| e.upgrade(DB_UPGRADE_VERSION_V4, UPGRADE_COLUMN_INFO))?;
+                    current_ver += 1;
+                },
+                DB_UPGRADE_VERSION_V4 => {
+                    self.restore_if_exec_fail(|e: &Table| e.upgrade(DB_UPGRADE_VERSION, UPGRADE_COLUMN_INFO_V5))?;
                     current_ver += 1;
                 },
                 _ => break,
