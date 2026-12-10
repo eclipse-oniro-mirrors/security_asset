@@ -53,6 +53,11 @@ impl TaskIdentityKeys {
 pub const MAX_PATH_SEGMENT_LEN: usize = 256;
 /// Max auth token size in bytes (DoS prevention).
 pub const MAX_AUTH_TOKEN_SIZE: usize = 1024;
+/// IAM auth token type for scheduled (periodic) auth tokens; such a token must be
+/// redeemed into a real-time token before use. Other types are returned as-is.
+/// Keep in sync with TOKEN_TYPE_SCHEDULED_AUTH (= 3) in user_auth_framework
+/// interfaces/inner_api/iam_common_defines.h (AuthTokenType).
+pub const TOKEN_TYPE_SCHEDULED_AUTH: i32 = 3;
 /// No-limit sentinel for allowable duration, mapped to IAM INFINITE_DURATION at the FFI boundary.
 pub const NO_LIMIT_ALLOWABLE_DURATION: i32 = -1;
 /// IAM InnerKit "no time limit" sentinel (IAM INFINITE_DURATION = u64::MAX).
