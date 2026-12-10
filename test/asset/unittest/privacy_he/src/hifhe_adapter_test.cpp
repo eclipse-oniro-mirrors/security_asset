@@ -15,6 +15,7 @@
 
 #include "he_key_deriver.h"
 #include "hifhe_adapter.h"
+#include "hifhe_api_mock.h"
 #include "protocol_evaluation.h"
 #include "provider_registry.h"
 #include "privacy_error_code.h"
@@ -37,6 +38,31 @@ Slots Pattern()
     }
     slots.back() = kDefaultPlainModulus - 1;
     return slots;
+}
+
+HWTEST(HifheAdapterTest, FailedDecodePreservesCallerOutput, TestSize.Level2)
+{
+    HifheAdapter adapter;
+    ASSERT_EQ(adapter.InitializeEvaluation(ProtocolParams{}), PRIVACY_PROTOCOL_SUCCESS);
+    HifheText plaintext;
+    ASSERT_EQ(adapter.Encode(Pattern(), plaintext), PRIVACY_PROTOCOL_SUCCESS);
+    Slots output{7};
+    PrivacyHeTest::g_heFault = {PrivacyHeTest::HeOperation::DECODE, HIFHE_PARAM_INVALID};
+    EXPECT_EQ(adapter.Decode(plaintext, output), PRIVACY_PROTOCOL_HE_ERROR);
+    EXPECT_EQ(output, Slots({7}));
+    EXPECT_EQ(PrivacyHeTest::g_heFault.operation, PrivacyHeTest::HeOperation::NONE);
+}
+
+HWTEST(HifheAdapterTest, SuccessfulDecodePreservesNewPlaintext, TestSize.Level2)
+{
+    HifheAdapter adapter;
+    ASSERT_EQ(adapter.InitializeEvaluation(ProtocolParams{}), PRIVACY_PROTOCOL_SUCCESS);
+    HifheText plaintext;
+    const auto expected = Pattern();
+    ASSERT_EQ(adapter.Encode(expected, plaintext), PRIVACY_PROTOCOL_SUCCESS);
+    Slots output{7};
+    ASSERT_EQ(adapter.Decode(plaintext, output), PRIVACY_PROTOCOL_SUCCESS);
+    EXPECT_EQ(output, expected);
 }
 
 /* @tc.name: RecreatedContextRecoversKey

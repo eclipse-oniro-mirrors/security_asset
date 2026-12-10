@@ -17,6 +17,7 @@
 
 #include "privacy_log.h"
 
+#include "sensitive_data_guard.h"
 #include <algorithm>
 #include <limits>
 #include <utility>
@@ -241,6 +242,7 @@ int32_t ProtocolCodec::SerializePlaintext(const Slots &slots, const ProtocolPara
         return PRIVACY_PROTOCOL_CODEC_ERROR;
     }
     Bytes result;
+    SensitiveDataGuard resultGuard(result);
     result.reserve(slots.size() * sizeof(uint64_t));
     for (const auto slot : slots) {
         if (slot >= params.plainModulus) {
@@ -251,7 +253,7 @@ int32_t ProtocolCodec::SerializePlaintext(const Slots &slots, const ProtocolPara
             result.push_back(static_cast<uint8_t>(slot >> (byte * kBitsPerByte)));
         }
     }
-    output = std::move(result);
+    output.swap(result);
     return PRIVACY_PROTOCOL_SUCCESS;
 }
 

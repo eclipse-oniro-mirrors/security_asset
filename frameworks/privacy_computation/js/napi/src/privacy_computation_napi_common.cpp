@@ -328,6 +328,8 @@ int32_t MapProtocolError(int32_t result) noexcept
     switch (result) {
         case PRIVACY_PROTOCOL_SUCCESS:
             return PRIVACY_COMPUTATION_SUCCESS;
+        case PRIVACY_PROTOCOL_BACKEND_UNAVAILABLE:
+            return PRIVACY_COMPUTATION_UNAVAILABLE;
         case PRIVACY_PROTOCOL_INVALID_ARGUMENT:
             return PRIVACY_COMPUTATION_INVALID_ARGUMENT;
         case PRIVACY_PROTOCOL_CODEC_ERROR:

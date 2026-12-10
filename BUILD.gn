@@ -78,14 +78,18 @@ group("asset_bin_test") {
 
   if (not_emulator) {
     deps += [ "test/asset/unittest/kits_ndk:asset_ndk_test" ]
-    # Privacy computation tests currently require a non-emulator environment.
-    deps += [
-      "test/asset/unittest/privacy_protocol:privacy_protocol_test",
-      "test/asset/unittest/privacy_he:privacy_he_test",
-      "test/asset/unittest/privacy_protocol:asset_privacy_protocol_test",
-      "test/asset/unittest/privacy_he:asset_privacy_he_test",
-      "test/asset/unittest/privacy_root:asset_privacy_root_test",
-    ]
+    # Full privacy tests need the software HE backend, independently of the closed route.
+    if (asset_privacy_computation_supported && asset_privacy_he_supported) {
+      deps += [
+        "test/asset/unittest/privacy_protocol:privacy_protocol_test",
+        "test/asset/unittest/privacy_he:privacy_he_test",
+        "test/asset/unittest/privacy_protocol:asset_privacy_protocol_test",
+        "test/asset/unittest/privacy_he:asset_privacy_he_test",
+        "test/asset/unittest/privacy_root:asset_privacy_root_test",
+      ]
+    } else if (!asset_privacy_he_supported) {
+      deps += [ "test/asset/unittest/privacy_unavailable:asset_privacy_backend_unavailable_test" ]
+    }
     if (enable_local_test) {
       deps += [ "test/asset/unittest/privacy_ipc:asset_privacy_ipc_test" ]
     }

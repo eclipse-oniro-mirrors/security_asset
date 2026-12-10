@@ -6,7 +6,7 @@
 
 ## 定位
 
-隐私计算有两套错误码：协议码（C++/Rust/服务侧内部传递，0~9）与 NAPI 码（JS 侧可见，24000001~24000018）。两层之间的映射在 NAPI 公共层完成。注意与 Asset 侧 `ErrCode`、SAF 侧 `SafResultCode` 区分，三套不混用。
+隐私计算有两套错误码：协议码（C++/Rust/服务侧内部传递，0~10）与 NAPI 码（JS 侧可见，24000001~24000018）。两层之间的映射在 NAPI 公共层完成。注意与 Asset 侧 `ErrCode`、SAF 侧 `SafResultCode` 区分，三套不混用。
 
 ## 快速路由
 
@@ -14,7 +14,7 @@
 
 | 层 | 稳定路径 | 说明 |
 |----|----------|------|
-| 协议码 | `privacy_protocol/include/privacy_error_code.h` | `PRIVACY_PROTOCOL_*`，0~9 |
+| 协议码 | `privacy_protocol/include/privacy_error_code.h` | `PRIVACY_PROTOCOL_*`，0~10 |
 | NAPI 码 | `frameworks/privacy_computation/js/napi/inc/privacy_computation_napi_common.h` | `PRIVACY_COMPUTATION_*`，24000001~24000018 |
 | 协议码→NAPI 码映射 | `frameworks/privacy_computation/js/napi/src/privacy_computation_napi_common.cpp` | `MapProtocolError` |
 | JS 错误消息 | 同上 | `GetErrorMessage` |
@@ -28,7 +28,7 @@
 | 24000007 | `PRIVACY_COMPUTATION_DATA_CORRUPTED` | 数据格式/编解码错误 |
 | 24000009 | `PRIVACY_COMPUTATION_CRYPTO_ERROR` | 密码学运算失败 |
 | 24000012 | `PRIVACY_COMPUTATION_ACCOUNT_ERROR` | OS 账户身份获取失败 |
-| 24000017 | `PRIVACY_COMPUTATION_UNAVAILABLE` | 能力不可用（开关关闭 / 闭源库未配置 / 协议或 HE 参数不支持） |
+| 24000017 | `PRIVACY_COMPUTATION_UNAVAILABLE` | 能力不可用（开关关闭、闭源库加载失败、产品缺少 HiFHE 或 openHiTLS） |
 | 24000018 | `PRIVACY_COMPUTATION_INVALID_ARGUMENT` | 参数非法 |
 
 ## 协议码 → NAPI 码映射
@@ -37,7 +37,8 @@
 |--------|---------|
 | SUCCESS(0) | 0 |
 | INVALID_ARGUMENT(1) | 24000018 |
-| UNSUPPORTED_PROTOCOL(2) / INCOMPATIBLE_HE_PARAMETERS(3) / HE_ERROR(7) | 24000017 |
+| UNSUPPORTED_PROTOCOL(2) / INCOMPATIBLE_HE_PARAMETERS(3) / HE_ERROR(7) | 24000009 |
+| BACKEND_UNAVAILABLE(10) | 24000017 |
 | CODEC_ERROR(4) | 24000007 |
 | HASH_ERROR(5) / RANDOM_ERROR(6) / CRYPTO_ERROR(8) | 24000009 |
 | 其他（INTERNAL_ERROR 等） | 24000001 |
@@ -46,7 +47,7 @@
 
 | 问题 | 优先查看 |
 |------|----------|
-| 24000017 出现场景 | 开关 `asset_privacy_computation_supported=false`；闭源库加载失败（loader `dlsym` 日志）；stub 模式 FFI 返回 UNSUPPORTED(2) |
+| 24000017 出现场景 | 功能开关关闭、产品缺少任一 HE 部件、闭源库加载或符号解析失败；协议后端不可用码为 10 |
 | 24000007 | 编解码路径（`privacy_client.cpp` 长度校验、SA 侧 capacity 校验） |
 | 24000009 | `privacy_protocol/crypto/` provider 实现日志 |
 | 24000012 | 服务侧 `PrepareIdentity` 的 OS account 解析 |

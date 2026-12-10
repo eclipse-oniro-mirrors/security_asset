@@ -18,6 +18,8 @@ use asset_sdk::privacy::{PrivacyTargetRequest, PrivacyDecryptRequest, PrivacyBuf
 #[cfg(not(feature = "AssetEmptyMode"))]
 use asset_sdk::privacy::{DecryptRequest, PrivacyBlob, TargetRequest, PROTOCOL_SUCCESS};
 #[cfg(not(feature = "AssetEmptyMode"))]
+use asset_sdk::privacy::SensitiveBytes;
+#[cfg(not(feature = "AssetEmptyMode"))]
 use asset_log::loge;
 #[cfg(not(feature = "AssetEmptyMode"))]
 use asset_sdk::full::Manager;
@@ -152,15 +154,16 @@ extern "C" fn asset_privacy_decrypt_ciphertext(
         Ok(res) => res,
         Err(code) => return code,
     };
+    let bytes = SensitiveBytes::new(bytes);
     if result != PROTOCOL_SUCCESS {
         return result;
     }
-    if bytes.len() > output.size as usize {
+    if bytes.as_slice().len() > output.size as usize {
         return INVALID_ARGUMENT;
     }
     // SAFETY: The capacity was checked above and the C caller guarantees non-overlap.
-    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), output.data, bytes.len()) };
-    output.size = bytes.len() as u32;
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_slice().as_ptr(), output.data, bytes.as_slice().len()) };
+    output.size = bytes.as_slice().len() as u32;
     PROTOCOL_SUCCESS
 }
 

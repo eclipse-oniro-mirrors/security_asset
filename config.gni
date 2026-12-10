@@ -21,8 +21,8 @@ declare_args() {
   asset_build_mode = "full"
   # the config of privacy computation
   asset_enable_privacy_computation_config = ""
-  # whether support privacy computation ability. When disabled, privacy computation
-  # NAPI interfaces return PRIVACY_COMPUTATION_UNAVAILABLE to JS callers.
+  # some products disable the feature: all three NAPI interfaces return unavailable.
+  # This policy is independent of the closed-library route and the optional HE backend.
   asset_privacy_computation_supported = true
 
   if (is_emulator) {
@@ -40,6 +40,14 @@ declare_args() {
 }
 
 enable_user_auth_framework = true
+
+# HE requires both components; a missing product part must not pull in its headers or libraries.
+asset_privacy_he_supported = false
+if (defined(global_parts_info)) {
+  asset_privacy_he_supported =
+      defined(global_parts_info.thirdparty_hifhe) &&
+      defined(global_parts_info.thirdparty_openhitls)
+}
 
 if (!defined(global_parts_info.useriam_user_auth_framework)) {
   enable_user_auth_framework = false

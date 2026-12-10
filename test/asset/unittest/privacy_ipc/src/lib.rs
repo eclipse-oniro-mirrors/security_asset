@@ -17,6 +17,51 @@
 use asset_ipc::privacy::*;
 use ipc::parcel::MsgParcel;
 
+#[test]
+fn sensitive_bytes_allow_access_to_owned_buffer() {
+    let mut guarded = SensitiveBytes::new(vec![0x5A; MAX_DECRYPT_RESULT_BYTES]);
+    assert_eq!(guarded.as_slice().len(), MAX_DECRYPT_RESULT_BYTES);
+    guarded.as_mut_slice()[0] = 1;
+    assert_eq!(guarded.as_slice()[0], 1);
+    drop(guarded);
+    drop(SensitiveBytes::new(Vec::new()));
+}
+
+#[test]
+fn sensitive_bytes_support_early_error_return() {
+    fn fail(bytes: Vec<u8>) -> Result<(), ()> {
+        let _guard = SensitiveBytes::new(bytes);
+        Err(())?;
+        Ok(())
+    }
+    assert_eq!(fail(vec![1, 2, 3]), Err(()));
+}
+
+#[test]
+#[cfg(panic = "unwind")]
+fn sensitive_bytes_support_unwinding() {
+    let result = std::panic::catch_unwind(|| {
+        let _guard = SensitiveBytes::new(vec![1, 2, 3]);
+        panic!("exercise sensitive buffer unwinding");
+    });
+    assert!(result.is_err());
+}
+
+#[test]
+fn sensitive_bytes_transfer_original_allocation_without_clearing() {
+    let bytes = vec![1, 2, 3];
+    let original_pointer = bytes.as_ptr();
+    let capacity = bytes.capacity();
+    let guarded = SensitiveBytes::new(bytes);
+    let transferred = guarded.into_inner();
+    assert_eq!(transferred, vec![1, 2, 3]);
+    assert_eq!(transferred.as_ptr(), original_pointer);
+    assert_eq!(transferred.capacity(), capacity);
+    // The next owner protects the same allocation until it has finished consuming it.
+    let _next_owner = SensitiveBytes::new(transferred);
+    assert!(SensitiveBytes::new(Vec::<u8>::new()).into_inner().is_empty());
+}
+
 fn protocol() -> PrivacyProtocol {
     PrivacyProtocol { data_set_size: 1, protocol_type: 1 }
 }

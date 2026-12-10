@@ -21,6 +21,7 @@
 #include "privacy_log.h"
 #include "soft_he_engine.h"
 #include "securec.h"
+#include "sensitive_data_guard.h"
 
 #include <algorithm>
 #include <limits>
@@ -424,12 +425,14 @@ int32_t DecryptAttachedValue(const SearchResultContext &context, const Slots &pl
         return PRIVACY_PROTOCOL_CRYPTO_ERROR;
     }
     Bytes seed;
+    SensitiveDataGuard seedGuard(seed);
     ret = context.encoder.ExtractSeed(plain, offset + context.params.slotsPerData, context.params, seed);
     if (ret != PRIVACY_PROTOCOL_SUCCESS) {
         LOGE("ExtractSeed failed at offset=%{private}zu, ret=%{public}d", offset + context.params.slotsPerData, ret);
         return ret;
     }
     std::optional<Bytes> decrypted;
+    SensitiveDataGuard decryptedGuard(decrypted);
     ret = pirValueCrypto->Decrypt(seed, (*context.valueCipherText)[globalIndex], context.params, decrypted);
     if (ret != PRIVACY_PROTOCOL_SUCCESS) {
         const auto frameSize = (*context.valueCipherText)[globalIndex].size();
@@ -572,6 +575,7 @@ int32_t PrivacyProtocolImpl::DecryptCiphertext(const Bytes &ciphertext, const Pr
         return ret;
     }
     Slots slots;
+    SensitiveDataGuard slotsGuard(slots);
     ret = SoftHeEngine().Decrypt(ciphertext, params, seed, slots);
     if (ret != PRIVACY_PROTOCOL_SUCCESS) {
         return ret;
@@ -588,6 +592,7 @@ int32_t PrivacyProtocolImpl::PostProcessSearchResult(const std::vector<Bytes> &f
         return ret;
     }
     std::vector<Slots> plaintexts;
+    SensitiveDataGuard plaintextsGuard(plaintexts);
     ret = codec_.ParsePlaintexts(fhePlainText, valueCipherText, params, plaintexts);
     if (ret != PRIVACY_PROTOCOL_SUCCESS) {
         LOGE("ParsePlaintexts failed, ret=%{public}d", ret);
@@ -600,13 +605,14 @@ int32_t PrivacyProtocolImpl::PostProcessSearchResult(const std::vector<Bytes> &f
     const SearchResultContext context{valueCipherText, params, encoder_, groupsPerItem,
                                       params.dataNumPerPlaintext / groupsPerItem};
     SearchResult resolvedResult;
+    SensitiveDataGuard valuesGuard(resolvedResult.attachedValues);
     for (size_t batch = 0; batch < plaintexts.size(); ++batch) {
         ret = ProcessDecryptedBatch(context, plaintexts[batch], batch, resolvedResult);
         if (ret != PRIVACY_PROTOCOL_SUCCESS) {
             return ret;
         }
     }
-    result = std::move(resolvedResult);
+    std::swap(result, resolvedResult);
     return PRIVACY_PROTOCOL_SUCCESS;
 }
 

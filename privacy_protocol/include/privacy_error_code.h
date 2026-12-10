@@ -30,6 +30,7 @@ constexpr int32_t PRIVACY_PROTOCOL_RANDOM_ERROR = 6;
 constexpr int32_t PRIVACY_PROTOCOL_HE_ERROR = 7;
 constexpr int32_t PRIVACY_PROTOCOL_CRYPTO_ERROR = 8;
 constexpr int32_t PRIVACY_PROTOCOL_INTERNAL_ERROR = 9;
+constexpr int32_t PRIVACY_PROTOCOL_BACKEND_UNAVAILABLE = 10;
 
 } // namespace OHOS::Security::PrivacyComputation
 
