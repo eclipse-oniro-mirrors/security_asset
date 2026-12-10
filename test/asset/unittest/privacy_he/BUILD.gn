@@ -21,6 +21,7 @@ ohos_unittest("asset_privacy_he_test") {
     "src/he_engine_test.cpp",
   ]
   include_dirs = [
+    "mock",
     "../../../../privacy_protocol/he/inc",
     "../../../../privacy_protocol/common/inc",
     "../../../../privacy_protocol/protocol/inc",
@@ -82,9 +83,7 @@ ohos_unittest("privacy_he_test") {
 ohos_static_library("hifhe_api_mock") {
   testonly = true
   sources = [ "mock/hifhe_api_mock.cpp" ]
-  external_deps = [
-    "hifhe:libhifhe",
-  ]
+  external_deps = [ "hifhe:libhifhe" ]
   cflags_cc = [
     "-std=c++17",
     "-Wall",

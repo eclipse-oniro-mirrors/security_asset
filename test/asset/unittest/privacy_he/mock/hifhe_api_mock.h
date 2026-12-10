@@ -20,7 +20,7 @@
 #include <cstdint>
 
 namespace PrivacyHeTest {
-enum class HeOperation { NONE, ENCODE, ENCRYPT, DECRYPT, DESERIALIZE, ADD, MULTIPLY, RERANDOMIZE };
+enum class HeOperation { NONE, ENCODE, ENCRYPT, DECRYPT, DESERIALIZE, ADD, MULTIPLY, RERANDOMIZE, DECODE };
 
 struct HeFault {
     HeOperation operation = HeOperation::NONE;

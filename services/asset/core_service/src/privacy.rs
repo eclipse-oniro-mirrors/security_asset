@@ -58,8 +58,8 @@ fn decrypt_privacy_ciphertext(uid: u32, data: &mut MsgParcel, reply: &mut MsgPar
     })?;
     logi!("PRIVACY_COMPUTATION Stub decryptCiphertext begin, bytes={}", input.ciphertext.len());
     let request = input.as_native();
-    let mut bytes = vec![0u8; MAX_DECRYPT_RESULT_BYTES];
-    let mut output = PrivacyBuffer { data: bytes.as_mut_ptr(), size: bytes.len() as u32 };
+    let mut bytes = SensitiveBytes::new(vec![0u8; MAX_DECRYPT_RESULT_BYTES]);
+    let mut output = PrivacyBuffer { data: bytes.as_mut_slice().as_mut_ptr(), size: bytes.as_slice().len() as u32 };
     let status = unsafe { AssetDecryptPrivacyCiphertext(uid, &request, &mut output) };
     if status == PROTOCOL_SUCCESS && output.size as usize != MAX_DECRYPT_RESULT_BYTES {
         loge!("PRIVACY_COMPUTATION Stub decryptCiphertext invalid plaintext length={}", output.size);
@@ -68,9 +68,8 @@ fn decrypt_privacy_ciphertext(uid: u32, data: &mut MsgParcel, reply: &mut MsgPar
     reply.write(&IPC_SUCCESS)?;
     reply.write(&status)?;
     if status == PROTOCOL_SUCCESS {
-        bytes.truncate(output.size as usize);
-        write_payload(&bytes, reply).map_err(|_| IpcStatusCode::Failed)?;
-        logi!("PRIVACY_COMPUTATION Stub decryptCiphertext success, bytes={}", bytes.len());
+        write_payload(bytes.as_slice(), reply).map_err(|_| IpcStatusCode::Failed)?;
+        logi!("PRIVACY_COMPUTATION Stub decryptCiphertext success, bytes={}", bytes.as_slice().len());
     } else {
         loge!("PRIVACY_COMPUTATION Stub decryptCiphertext failed, ret={}", status);
     }

@@ -22,6 +22,7 @@
 #include "privacy_log.h"
 #include "privacy_protocol.h"
 #include "securec.h"
+#include "sensitive_data_guard.h"
 #include <memory>
 #include <limits>
 #include <new>
@@ -167,6 +168,7 @@ extern "C" int32_t AssetDecryptPrivacyCiphertext(uint32_t uid, const PrivacyDecr
         return ret;
     }
     Bytes plaintext;
+    internal::SensitiveDataGuard plaintextGuard(plaintext);
     ret = DecryptCiphertext(ciphertext, protocol, identity, plaintext);
     if (ret != PRIVACY_PROTOCOL_SUCCESS) {
         return ret;

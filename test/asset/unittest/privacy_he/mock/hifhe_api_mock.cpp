@@ -38,6 +38,17 @@ int32_t MockHeCall(Args... args)
 }
 } // namespace
 
+extern "C" int32_t MockDecode(const HIFHE_Ctx *ctx, const HIFHE_HEText *plaintext, uint64_t *values, uint32_t *count)
+{
+    if (TakeFault(HeOperation::DECODE)) {
+        if (*count != 0) {
+            values[0] = 1;
+        }
+        return g_heFault.status;
+    }
+    return HIFHE_Decode(ctx, plaintext, values, count);
+}
+
 extern "C" int32_t MockCtrl(HIFHE_Ctx *ctx, int32_t command, HIFHE_HEText *text, void *value, uint32_t size)
 {
     if (command == HIFHE_CTRL_BGV_RERANDOMIZE && TakeFault(HeOperation::RERANDOMIZE)) {

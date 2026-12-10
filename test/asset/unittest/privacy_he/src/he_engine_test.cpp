@@ -14,7 +14,7 @@
  */
 
 #include "soft_he_engine.h"
-#include "../mock/hifhe_api_mock.h"
+#include "hifhe_api_mock.h"
 #include "privacy_error_code.h"
 #include "protocol_mapper.h"
 #include <gtest/gtest.h>

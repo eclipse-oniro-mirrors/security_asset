@@ -16,6 +16,7 @@
 #include "privacy_client.h"
 #include "privacy_client_ffi.h"
 #include "privacy_log.h"
+#include "sensitive_data_guard.h"
 #include <limits>
 #include <utility>
 
@@ -53,6 +54,7 @@ int32_t GetSearchResultRemote(const PrivacySearchResult &input, const PrivacyPro
 {
     LOGI("IPC getSearchResult begin, batches=%{public}zu", input.resultCipherText.size());
     std::vector<Bytes> plaintexts;
+    internal::SensitiveDataGuard plaintextsGuard(plaintexts);
     plaintexts.reserve(input.resultCipherText.size());
     for (size_t batch = 0; batch < input.resultCipherText.size(); ++batch) {
         const auto &ciphertext = input.resultCipherText[batch];
@@ -65,6 +67,7 @@ int32_t GetSearchResultRemote(const PrivacySearchResult &input, const PrivacyPro
             {static_cast<uint32_t>(protocol.dataSetSize), static_cast<uint32_t>(protocol.protocolType)},
             {ciphertext.data(), static_cast<uint32_t>(ciphertext.size())}};
         Bytes plaintext(MAX_DECRYPT_RESULT_BYTES);
+        internal::SensitiveDataGuard plaintextGuard(plaintext);
         PrivacyBuffer result{plaintext.data(), static_cast<uint32_t>(plaintext.size())};
         LOGI("IPC decryptCiphertext begin, batch=%{public}zu, bytes=%{public}zu", batch, ciphertext.size());
         const auto ret = asset_privacy_decrypt_ciphertext(&request, &result);

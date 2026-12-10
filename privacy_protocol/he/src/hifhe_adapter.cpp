@@ -18,6 +18,7 @@
 #include "crypt_errno.h"
 #include "privacy_error_code.h"
 #include "privacy_log.h"
+#include "sensitive_data_guard.h"
 #include <algorithm>
 #include <utility>
 
@@ -183,6 +184,7 @@ int32_t HifheAdapter::Decode(const HifheText &plaintext, Slots &output) noexcept
         return PRIVACY_PROTOCOL_HE_ERROR;
     }
     Slots values(kDefaultPolyModulusDegree);
+    SensitiveDataGuard valuesGuard(values);
     uint32_t count = static_cast<uint32_t>(values.size());
     const auto ret = HIFHE_Decode(ctx_, plaintext.value, values.data(), &count);
     if (ret != HIFHE_SUCCESS || count != values.size() ||
@@ -190,7 +192,7 @@ int32_t HifheAdapter::Decode(const HifheText &plaintext, Slots &output) noexcept
         LOGE("HIFHE_Decode failed, ret=%{public}d, count=%{public}u", ret, count);
         return PRIVACY_PROTOCOL_HE_ERROR;
     }
-    output = std::move(values);
+    output.swap(values);
     LOGI("HiFHE Decode success, slots=%{public}zu", output.size());
     return PRIVACY_PROTOCOL_SUCCESS;
 }

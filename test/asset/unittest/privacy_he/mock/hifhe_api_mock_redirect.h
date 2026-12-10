@@ -27,4 +27,5 @@
 #pragma redefine_extname HIFHE_Add MockAdd
 #pragma redefine_extname HIFHE_Mul MockMul
 #pragma redefine_extname HIFHE_Ctrl MockCtrl
+#pragma redefine_extname HIFHE_Decode MockDecode
 #endif

@@ -39,8 +39,7 @@ public:
 
 TEST(PrivacyHeUnavailableTest, PublicOperationsReachEncryptionAndDecryption)
 {
-    auto deriver = std::shared_ptr<TestSeedDeriver>(new (std::nothrow) TestSeedDeriver());
-    ASSERT_NE(deriver, nullptr);
+    auto deriver = std::make_shared<TestSeedDeriver>();
     Internal::SetHeSeedDeriver(deriver);
     constexpr size_t keyBytes = 32;
     const TargetInput target{Bytes(keyBytes, 1), HashAlg::NONE};

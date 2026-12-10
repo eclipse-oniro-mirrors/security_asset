@@ -25,6 +25,42 @@ pub const MAX_DECRYPT_RESULT_BYTES: usize = 2048 * std::mem::size_of::<u64>();
 /// Protocol operation success, separate from the outer Asset IPC status.
 pub const PROTOCOL_SUCCESS: i32 = 0;
 
+/// Owns sensitive bytes and wipes the remaining contents before releasing their storage.
+/// Mutable access is restricted to a slice to prevent resizing or bypassing ownership transfer.
+pub struct SensitiveBytes(Vec<u8>);
+
+impl SensitiveBytes {
+    /// Protects initialized bytes until drop or an explicit ownership transfer.
+    pub fn new(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+
+    /// Borrows the initialized bytes without transferring their ownership.
+    pub fn as_slice(&self) -> &[u8] {
+        self.0.as_slice()
+    }
+
+    /// Borrows writable bytes without exposing the underlying container.
+    pub fn as_mut_slice(&mut self) -> &mut [u8] {
+        self.0.as_mut_slice()
+    }
+
+    /// Transfers the allocation to the caller, which becomes responsible for clearing it.
+    pub fn into_inner(mut self) -> Vec<u8> {
+        std::mem::take(&mut self.0)
+    }
+}
+
+impl Drop for SensitiveBytes {
+    fn drop(&mut self) {
+        for byte in self.0.as_mut_slice() {
+            // SAFETY: Each pointer comes from a live, exclusively borrowed byte in the slice.
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// Same-process borrowed bytes; pointers are never serialized into Parcel.
 #[repr(C)]
 #[derive(Clone, Copy)]

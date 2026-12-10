@@ -32,6 +32,7 @@ ohos_static_library("asset_privacy") {
     "huks:libhukssdk",
     "ipc:ipc_single",
     "os_account:os_account_innerkits",
+    "openssl:libcrypto_shared",
   ]
   cflags_cc = [
     "-std=c++17",

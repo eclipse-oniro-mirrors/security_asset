@@ -14,6 +14,7 @@
  */
 
 #include "protocol_codec.h"
+#include "sensitive_data_guard.h"
 
 #include <algorithm>
 #include <array>
@@ -127,4 +128,43 @@ HWTEST(PrivacyProtocolCodecTest, ParsePlaintextsRejectsOverflow, TestSize.Level2
     EXPECT_EQ(ProtocolCodec().ParsePlaintexts({}, std::nullopt, params, decoded), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     EXPECT_EQ(decoded, sentinel);
 }
+HWTEST(PrivacyProtocolCodecTest, SensitiveGuardClearsBuffersOnEarlyReturn, TestSize.Level2)
+{
+    Bytes bytes{1, 2};
+    Slots slots(ProtocolParams{}.polyModulusDegree, 3);
+    std::vector<Bytes> batches{{5}, {6}};
+    std::vector<Slots> decoded{{7}, {8}};
+    const auto operation = [&bytes, &slots, &batches, &decoded]() {
+        SensitiveDataGuard bytesGuard(bytes);
+        SensitiveDataGuard slotsGuard(slots);
+        SensitiveDataGuard batchesGuard(batches);
+        SensitiveDataGuard decodedGuard(decoded);
+        return PRIVACY_PROTOCOL_CODEC_ERROR;
+    };
+    EXPECT_EQ(operation(), PRIVACY_PROTOCOL_CODEC_ERROR);
+    EXPECT_EQ(bytes, Bytes({0, 0}));
+    EXPECT_TRUE(std::all_of(slots.begin(), slots.end(), [](uint64_t slot) { return slot == 0; }));
+    EXPECT_EQ(batches, std::vector<Bytes>({{0}, {0}}));
+    EXPECT_EQ(decoded, std::vector<Slots>({{0}, {0}}));
+}
+
+HWTEST(PrivacyProtocolCodecTest, SensitiveGuardPreservesTransferredOutput, TestSize.Level2)
+{
+    Bytes output{9};
+    std::optional<Bytes> pending{Bytes{1, 2}};
+    std::optional<std::vector<Bytes>> values{std::vector<Bytes>{{3}}};
+    {
+        SensitiveDataGuard pendingGuard(pending);
+        SensitiveDataGuard valuesGuard(values);
+        output.swap(*pending);
+    }
+    EXPECT_EQ(output, Bytes({1, 2}));
+    EXPECT_EQ(*pending, Bytes({0}));
+    EXPECT_EQ(*values, std::vector<Bytes>({{0}}));
+    std::optional<Bytes> absent;
+    SensitiveDataGuard absentGuard(absent);
+    Bytes empty;
+    SensitiveDataGuard emptyGuard(empty);
+}
+
 } // namespace

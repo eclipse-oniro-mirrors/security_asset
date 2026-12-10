@@ -440,12 +440,12 @@ impl Manager {
         if result != PROTOCOL_SUCCESS {
             return Ok((result, Vec::new()));
         }
-        let bytes = read_payload(&mut reply)?;
-        if bytes.len() != MAX_DECRYPT_RESULT_BYTES {
+        let bytes = asset_ipc::privacy::SensitiveBytes::new(read_payload(&mut reply)?);
+        if bytes.as_slice().len() != MAX_DECRYPT_RESULT_BYTES {
             return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
                 ErrCode::IpcError, "Invalid decoded HE plaintext length");
         }
-        Ok((result, bytes))
+        Ok((result, bytes.into_inner()))
     }
 
     fn send_request(&self, mut parcel: MsgParcel, ipc_code: IpcCode) -> Result<MsgParcel> {
