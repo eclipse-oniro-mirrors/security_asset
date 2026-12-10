@@ -24,6 +24,7 @@ ohos_unittest("asset_privacy_protocol_test") {
   deps = [ "../../../../privacy_protocol:privacy_protocol" ]
   external_deps = [
     "hilog:libhilog",
+    "openssl:libcrypto_shared",
     "googletest:gtest_main",
   ]
   cflags_cc = [
