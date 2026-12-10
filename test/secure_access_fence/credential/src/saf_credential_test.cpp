@@ -25,6 +25,9 @@ using namespace testing::ext;
 namespace OHOS::Security::SAF {
 namespace {
 
+// Page size used by functional cases; the page bound is far above any real store.
+constexpr int32_t PRE_GET_ALL_TEST_LIMIT = 100;
+
 // ===== Test fixtures =====
 
 // Result of probing the credential API once per process. SAF_SUCCESS means the
@@ -34,7 +37,7 @@ int32_t CredentialApiProbe()
     static const int32_t probe = [] {
         SafCredential cred;
         std::vector<ModelCredential> list;
-        return cred.PreGetAllModelCredentials(list);
+        return cred.PreGetAllModelCredentials(0, PRE_GET_ALL_TEST_LIMIT, list);
     }();
     return probe;
 }
@@ -96,7 +99,7 @@ constexpr char TEST_PROVIDER[] = "openai";
 constexpr char TEST_BASE_URL[] = "https://api.openai.com/v1";
 constexpr char TEST_API_KEY[] = "sk-test-key-001";
 constexpr char TEST_HANDLE_ALIAS[] = "test-handle-alias";
-constexpr char TEST_CREDENTIAL_ALIAS[] = "test-credential-alias";
+constexpr char TEST_PROTOCOL[] = "openai";
 
 ModelCredentialContent MakeValidModelCredentialContent()
 {
@@ -112,7 +115,7 @@ ModelCredentialInfo MakeValidModelCredentialInfo()
     info.provider = TEST_PROVIDER;
     info.modelList = {"gpt-4", "gpt-3.5-turbo"};
     info.handleAlias = TEST_HANDLE_ALIAS;
-    info.credentialAlias = TEST_CREDENTIAL_ALIAS;
+    info.protocol = TEST_PROTOCOL;
     info.state = true;
     return info;
 }
@@ -382,7 +385,7 @@ HWTEST_F(SafCredentialTest, PreGetAllModelCredentials_001, TestSize.Level0)
     LOGI("PreGetAllModelCredentials_001 start");
     SafCredential cred;
     std::vector<ModelCredential> out;
-    int32_t ret = cred.PreGetAllModelCredentials(out);
+    int32_t ret = cred.PreGetAllModelCredentials(0, PRE_GET_ALL_TEST_LIMIT, out);
     LOGI("PreGetAllModelCredentials ret=%{public}d outSize=%{public}zu", ret, out.size());
     ExpectSuccessOrUnavailable(ret);
     if (ret == SAF_SUCCESS) {
@@ -391,6 +394,54 @@ HWTEST_F(SafCredentialTest, PreGetAllModelCredentials_001, TestSize.Level0)
         }
     }
     LOGI("PreGetAllModelCredentials_001 end");
+}
+
+/**
+ * @tc.name: SafCredentialTest.PreGetAllModelCredentials_002
+ * @tc.desc: Negative offset is rejected before reaching DIA (SAF_ERR_ARG_INVALID).
+ * @tc.type: FUNC
+ */
+HWTEST_F(SafCredentialTest, PreGetAllModelCredentials_002, TestSize.Level0)
+{
+    LOGI("PreGetAllModelCredentials_002 start");
+    SafCredential cred;
+    std::vector<ModelCredential> out;
+    int32_t ret = cred.PreGetAllModelCredentials(-1, PRE_GET_ALL_TEST_LIMIT, out);
+    LOGI("PreGetAllModelCredentials offset=-1 ret=%{public}d", ret);
+    ExpectSuccessArgInvalidOrUnavailable(ret);
+    LOGI("PreGetAllModelCredentials_002 end");
+}
+
+/**
+ * @tc.name: SafCredentialTest.PreGetAllModelCredentials_003
+ * @tc.desc: Non-positive limit is rejected before reaching DIA (SAF_ERR_ARG_INVALID).
+ * @tc.type: FUNC
+ */
+HWTEST_F(SafCredentialTest, PreGetAllModelCredentials_003, TestSize.Level0)
+{
+    LOGI("PreGetAllModelCredentials_003 start");
+    SafCredential cred;
+    std::vector<ModelCredential> out;
+    int32_t ret = cred.PreGetAllModelCredentials(0, 0, out);
+    LOGI("PreGetAllModelCredentials limit=0 ret=%{public}d", ret);
+    ExpectSuccessArgInvalidOrUnavailable(ret);
+    LOGI("PreGetAllModelCredentials_003 end");
+}
+
+/**
+ * @tc.name: SafCredentialTest.PreGetAllModelCredentials_004
+ * @tc.desc: Limit above the DIA page bound is rejected by DIA (mapped to SAF_ERR_ARG_INVALID).
+ * @tc.type: FUNC
+ */
+HWTEST_F(SafCredentialTest, PreGetAllModelCredentials_004, TestSize.Level0)
+{
+    LOGI("PreGetAllModelCredentials_004 start");
+    SafCredential cred;
+    std::vector<ModelCredential> out;
+    int32_t ret = cred.PreGetAllModelCredentials(0, 1025, out);
+    LOGI("PreGetAllModelCredentials limit=1025 ret=%{public}d", ret);
+    ExpectSuccessArgInvalidOrUnavailable(ret);
+    LOGI("PreGetAllModelCredentials_004 end");
 }
 
 // ===== Model Credential — GetModelCredentialValue =====

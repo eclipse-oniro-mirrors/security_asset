@@ -340,8 +340,8 @@ struct ModelCredentialInfo {
     List<String> modelList;
     /** Alias of the credential handle, input by user. */
     String handleAlias;
-    /** Alias of the credential value, input by user. */
-    String credentialAlias;
+    /** Protocol name of the model service, selected by user. */
+    String protocol;
     /** Whether the credential is in active state. true: active; false: inactive. */
     boolean state;
 };

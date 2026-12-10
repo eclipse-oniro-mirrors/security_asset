@@ -50,17 +50,20 @@ public:
      * @param modelCredentialContent Content of the credential to add.
      *        `baseUrl` and `credentialValue` are required.
      * @param modelCredentialInfo Configuration of the credential to add.
-     *        `provider` is required; `handleAlias` is required when creating a
-     *        new handle.
+     *        `provider` and `handleAlias` are required when creating a new
+     *        handle; `handleAlias` must be globally unique, a second create with
+     *        the same alias fails with SAF_ERR_ARG_INVALID (DIA reports
+     *        CF_DUPLICATED).
      * @param credentialHandle [out] Handle of the added credential.
      * @param credentialId [out] Unique identifier of the added entry within the
      *        handle.
      * @return SAF_SUCCESS on success; otherwise an error code:
-     *         - SAF_ERR_PERMISSION_DENIED (201): missing ACCESS_SECURE_FENCE.
      *         - SAF_ERR_NOT_SYSTEM_APP (202): caller is not a system app.
+     *         - SAF_ERR_ARG_INVALID: invalid argument or duplicated handleAlias.
      *         - SAF_ERR_SERVICE_UNAVAILABLE: SA service unavailable.
      *
-     * Authorization: ACCESS_SECURE_FENCE (201) + system app (202).
+     * Authorization: system app only (202). ACCESS_SECURE_FENCE is NOT required
+     * by the d.ts declaration of addModelCredential.
      */
     int32_t AddModelCredential(const ModelCredentialContent &modelCredentialContent,
                                const ModelCredentialInfo &modelCredentialInfo,
@@ -114,8 +117,9 @@ public:
      * d.ts: getActiveModelCredential(handle, model): Promise<ModelCredentialContent>
      *
      * @param credentialHandle Handle of the credential to query.
-     * @param model Model name to filter; when non-empty the active credential
-     *        must list it, otherwise no content is returned.
+     * @param model Model name of the credential to query. Accepted for call
+     *        compatibility only; it is not re-validated against the active
+     *        entry's modelList.
      * @param modelCredentialContent [out] The credential content
      *        (baseUrl + credentialValue).
      * @return SAF_SUCCESS on success; otherwise an error code:
@@ -129,20 +133,30 @@ public:
                                      ModelCredentialContent &modelCredentialContent);
 
     /**
-     * @brief Query all model credentials without their credential values.
+     * @brief Query one page of model credentials without their credential values.
      *
-     * d.ts: preGetAllModelCredentials(): Promise<ModelCredential[]>
+     * d.ts: preGetAllModelCredentials(offset, limit): Promise<ModelCredential[]>
      *
-     * @param modelCredentials [out] All stored model credentials, with
+     * Paging is applied to the flattened credential-entry list (handles in
+     * ascending order, entries in stored order), so consecutive pages are
+     * stable and non-overlapping.
+     *
+     * @param offset Zero-based index of the first entry to return; must be >= 0.
+     * @param limit Maximum number of entries to return; must be > 0 and not
+     *        greater than the DIA page bound (1024).
+     * @param modelCredentials [out] The requested page, with
      *        `modelCredentialContent.credentialValue` empty.
      * @return SAF_SUCCESS on success; otherwise an error code:
      *         - SAF_ERR_PERMISSION_DENIED (201).
      *         - SAF_ERR_NOT_SYSTEM_APP (202).
+     *         - SAF_ERR_ARG_INVALID: offset < 0, limit <= 0, or limit exceeds
+     *           the DIA page bound.
      *         - SAF_ERR_SERVICE_UNAVAILABLE: SA service unavailable.
      *
      * Authorization: ACCESS_SECURE_FENCE (201) + system app (202).
      */
-    int32_t PreGetAllModelCredentials(std::vector<ModelCredential> &modelCredentials);
+    int32_t PreGetAllModelCredentials(int32_t offset, int32_t limit,
+                                      std::vector<ModelCredential> &modelCredentials);
 
     /**
      * @brief Query one model credential value by index.
