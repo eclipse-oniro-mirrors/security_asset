@@ -370,11 +370,15 @@ interface OHOS.Security.SAF.ISecureAccessFence {
     );
 
     /**
-     * @brief Query all model credentials without their credential values.
-     * @param modelCredentials All stored model credentials (output parameter).
+     * @brief Query one page of model credentials without their credential values.
+     * @param offset Zero-based index of the first entry to return (>= 0).
+     * @param limit Maximum number of entries to return (> 0, <= 1024).
+     * @param modelCredentials The requested page of model credentials (output parameter).
      * @param resultCode Error code output (0 for success).
      */
     [ipccode 1304] void PreGetAllModelCredentials(
+        [in] int offset,
+        [in] int limit,
         [out] List<ModelCredential> modelCredentials,
         [out] int resultCode
     );

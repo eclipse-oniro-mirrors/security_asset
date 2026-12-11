@@ -152,15 +152,16 @@ int32_t SafCredential::GetActiveModelCredential(const std::string &credentialHan
     return resultCode;
 }
 
-int32_t SafCredential::PreGetAllModelCredentials(std::vector<ModelCredential> &modelCredentials)
+int32_t SafCredential::PreGetAllModelCredentials(int32_t offset, int32_t limit,
+                                                 std::vector<ModelCredential> &modelCredentials)
 {
-    LOGI("SafCredential::PreGetAllModelCredentials start");
+    LOGI("SafCredential::PreGetAllModelCredentials start, offset=%{public}d, limit=%{public}d", offset, limit);
     auto proxy = GetProxy(g_mutex);
     IF_TRUE_LOGE_RETURN_ERR(proxy == nullptr, SAF_ERR_SERVICE_UNAVAILABLE, "load sa fail.");
 
     int32_t resultCode = SAF_SUCCESS;
     int32_t ret = HandleIpcError(proxy, [&]() {
-        return proxy->PreGetAllModelCredentials(modelCredentials, resultCode);
+        return proxy->PreGetAllModelCredentials(offset, limit, modelCredentials, resultCode);
     });
     IF_ERROR_LOGE_RETURN_ERR(ret, SAF_ERR_IPC_PROXY_FAIL, "IPC call failed, ret=%{public}d", ret);
     LOGI("PreGetAllModelCredentials ret=%{public}d outSize=%{public}zu", resultCode, modelCredentials.size());

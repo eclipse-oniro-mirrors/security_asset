@@ -98,6 +98,9 @@ constexpr int32_t TEST_CALLING_UID = 3012;
 // Values written by the mock proxy into the out-parameters on success, so the
 // test can prove the references were passed through unchanged.
 constexpr char MOCK_HANDLE[] = "mock-handle";
+// Paging arguments the proxy must forward verbatim on ipccode 1304.
+constexpr int32_t MOCK_PRE_GET_OFFSET = 2;
+constexpr int32_t MOCK_PRE_GET_LIMIT = 5;
 constexpr char MOCK_CREDENTIAL_ID[] = "mock-credential-id";
 constexpr char MOCK_MODEL_URL[] = "https://mock.model.endpoint/v1";
 constexpr char MOCK_SECRET[] = "mock-secret-value";
@@ -167,10 +170,16 @@ public:
         return reply.ret;
     }
 
-    int32_t PreGetAllModelCredentials(std::vector<ModelCredential> &modelCredentials,
+    int32_t PreGetAllModelCredentials(int32_t offset, int32_t limit,
+                                      std::vector<ModelCredential> &modelCredentials,
                                       int32_t &resultCode) override
     {
+        // The proxy must forward the paging bounds unchanged; a mismatch means
+        // the wrong values crossed the IPC boundary.
         const IpcReply reply = BeginCall(IPC_PRE_GET_ALL_MODEL_CREDENTIALS, resultCode);
+        if (IsServiceSuccess(reply) && (offset != MOCK_PRE_GET_OFFSET || limit != MOCK_PRE_GET_LIMIT)) {
+            resultCode = SAF_ERR_ARG_INVALID;
+        }
         if (IsServiceSuccess(reply)) {
             ModelCredential entry;
             entry.modelCredentialContent.baseUrl = MOCK_MODEL_URL;
@@ -398,7 +407,7 @@ ModelCredentialInfo MakeModelInfo()
     info.provider = "mock-provider";
     info.modelList = {"model-a"};
     info.handleAlias = "alias";
-    info.credentialAlias = "cred-alias";
+    info.protocol = "openai";
     info.state = true;
     return info;
 }
@@ -467,7 +476,7 @@ int32_t InvokeGetActiveModel(SafCredential &cred, ApiInvocation &out)
 
 int32_t InvokePreGetAllModel(SafCredential &cred, ApiInvocation &out)
 {
-    return cred.PreGetAllModelCredentials(out.modelCredentials);
+    return cred.PreGetAllModelCredentials(MOCK_PRE_GET_OFFSET, MOCK_PRE_GET_LIMIT, out.modelCredentials);
 }
 
 int32_t InvokeGetModelValue(SafCredential &cred, ApiInvocation &out)

@@ -93,8 +93,8 @@ struct ModelCredentialInfo {
     std::vector<std::string> modelList;
     /** Alias of the credential handle, input by user. */
     std::string handleAlias;
-    /** Alias of the credential value, input by user. */
-    std::string credentialAlias;
+    /** Protocol name of the model service, selected by user. */
+    std::string protocol;
     /** Whether the credential is in active state. true: active; false: inactive. */
     bool state = false;
 };

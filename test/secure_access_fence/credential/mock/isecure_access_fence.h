@@ -138,7 +138,8 @@ public:
     virtual int32_t GetActiveModelCredential(const std::string &credentialHandle, const std::string &model,
                                              ModelCredentialContent &modelCredentialContent,
                                              int32_t &resultCode) = 0;
-    virtual int32_t PreGetAllModelCredentials(std::vector<ModelCredential> &modelCredentials,
+    virtual int32_t PreGetAllModelCredentials(int32_t offset, int32_t limit,
+                                             std::vector<ModelCredential> &modelCredentials,
                                              int32_t &resultCode) = 0;
     virtual int32_t GetModelCredentialValue(const ModelCredentialIndex &modelCredentialIndex,
                                             std::string &credentialValue, int32_t &resultCode) = 0;
