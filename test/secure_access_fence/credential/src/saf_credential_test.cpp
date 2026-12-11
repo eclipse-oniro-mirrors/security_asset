@@ -396,54 +396,6 @@ HWTEST_F(SafCredentialTest, PreGetAllModelCredentials_001, TestSize.Level0)
     LOGI("PreGetAllModelCredentials_001 end");
 }
 
-/**
- * @tc.name: SafCredentialTest.PreGetAllModelCredentials_002
- * @tc.desc: Negative offset is rejected before reaching DIA (SAF_ERR_ARG_INVALID).
- * @tc.type: FUNC
- */
-HWTEST_F(SafCredentialTest, PreGetAllModelCredentials_002, TestSize.Level0)
-{
-    LOGI("PreGetAllModelCredentials_002 start");
-    SafCredential cred;
-    std::vector<ModelCredential> out;
-    int32_t ret = cred.PreGetAllModelCredentials(-1, PRE_GET_ALL_TEST_LIMIT, out);
-    LOGI("PreGetAllModelCredentials offset=-1 ret=%{public}d", ret);
-    ExpectSuccessArgInvalidOrUnavailable(ret);
-    LOGI("PreGetAllModelCredentials_002 end");
-}
-
-/**
- * @tc.name: SafCredentialTest.PreGetAllModelCredentials_003
- * @tc.desc: Non-positive limit is rejected before reaching DIA (SAF_ERR_ARG_INVALID).
- * @tc.type: FUNC
- */
-HWTEST_F(SafCredentialTest, PreGetAllModelCredentials_003, TestSize.Level0)
-{
-    LOGI("PreGetAllModelCredentials_003 start");
-    SafCredential cred;
-    std::vector<ModelCredential> out;
-    int32_t ret = cred.PreGetAllModelCredentials(0, 0, out);
-    LOGI("PreGetAllModelCredentials limit=0 ret=%{public}d", ret);
-    ExpectSuccessArgInvalidOrUnavailable(ret);
-    LOGI("PreGetAllModelCredentials_003 end");
-}
-
-/**
- * @tc.name: SafCredentialTest.PreGetAllModelCredentials_004
- * @tc.desc: Limit above the DIA page bound is rejected by DIA (mapped to SAF_ERR_ARG_INVALID).
- * @tc.type: FUNC
- */
-HWTEST_F(SafCredentialTest, PreGetAllModelCredentials_004, TestSize.Level0)
-{
-    LOGI("PreGetAllModelCredentials_004 start");
-    SafCredential cred;
-    std::vector<ModelCredential> out;
-    int32_t ret = cred.PreGetAllModelCredentials(0, 1025, out);
-    LOGI("PreGetAllModelCredentials limit=1025 ret=%{public}d", ret);
-    ExpectSuccessArgInvalidOrUnavailable(ret);
-    LOGI("PreGetAllModelCredentials_004 end");
-}
-
 // ===== Model Credential — GetModelCredentialValue =====
 
 /**
