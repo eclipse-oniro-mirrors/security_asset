@@ -19,7 +19,8 @@
 
 #include "saf_agent_fence.h"
 #include "saf_result_code.h"
-#include "saf_permission_change.h"
+#include "nativetoken_kit.h"
+#include "token_setproc.h"
 
 using namespace testing::ext;
 namespace UnitTest::SafAgentFenceStressTest {
@@ -59,7 +60,31 @@ public:
 
 void SafAgentFenceStressTest::SetUpTestCase(void)
 {
-    ASSERT_EQ(0, GrantSelfPermission());
+    // Register a native token for this test process via nativetoken_kit; the
+    // permission bits are written into the kernel directly and the service
+    // side's CheckPermission reads kernel state first, so no access_token
+    // service restart is needed (the old GrantSelfPermission helper restarted
+    // it, which made these suites flaky).
+    const char *perms[] = {
+        "ohos.permission.QUERY_CLI_TOOL",
+        "ohos.permission.GET_TICKET_INFO",
+        "ohos.permission.QUERY_TOOL_PERMISSIONS",
+        "ohos.permission.MANAGE_TOOL_RUNTIME_PERMISSIONS",
+        "ohos.permission.INTERACT_ACROSS_LOCAL_ACCOUNTS",
+    };
+    NativeTokenInfoParams info = {
+        .dcapsNum = 0,
+        .permsNum = 5,
+        .aclsNum = 0,
+        .dcaps = nullptr,
+        .perms = perms,
+        .acls = nullptr,
+        .processName = "asset_bin_test",
+        .aplStr = "system_basic",
+    };
+    uint64_t tokenId = GetAccessTokenId(&info);
+    ASSERT_NE(0u, tokenId);
+    ASSERT_EQ(0, SetSelfTokenID(tokenId));
 }
 
 void SafAgentFenceStressTest::TearDownTestCase(void)
