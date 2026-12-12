@@ -22,21 +22,24 @@
 
 #include "saf_agent_fence.h"
 #include "saf_result_code.h"
-#include "saf_permission_change.h"
+#include "mock_permission.h"
 #include "token_setproc.h"
 
-#include "accesstoken_kit.h"
-#include "hap_token_info.h"
 #include "access_token.h"
-#include "access_token_basic_type.h"
-#include "permission_state_full.h"
 #include "nativetoken_kit.h"
-#include "ipc_skeleton.h"
 
 using namespace testing::ext;
 using namespace OHOS;
 using namespace OHOS::Security::SAF;
 using namespace OHOS::Security::AccessToken;
+
+// Permissions kernel-granted onto the borrowed HAP token: GenerateTaskChallenge /
+// GenerateTaskIdentity / RevokeTaskIdentity go through the service's
+// check_query_tool_permission, which requires QUERY_TOOL_PERMISSIONS plus a
+// system-app HAP token (CheckIsSystemHap).
+const static std::vector<std::string> GENERATE_CALLER_PERMISSIONS = {
+    "ohos.permission.QUERY_TOOL_PERMISSIONS",
+};
 
 // Full 64-bit HAP token ID for SetSelfTokenID (high bits carry token type info).
 static uint64_t g_testHapTokenIdFull = 0;
@@ -46,7 +49,13 @@ static uint32_t g_testUid = 0;
 // Native token (TOKEN_NATIVE) for RetrieveAuthTokenByTaskId calls, which requires
 // CheckIsSystemSa(). The HAP token fails that check, so we switch to this native
 // token before RetrieveAuthTokenByTaskId and switch back to HAP for Generate/Revoke.
+// nativetoken_kit registers its QUERY_TOOL_PERMISSIONS and
+// INTERACT_ACROSS_LOCAL_ACCOUNTS bits directly in the kernel.
 static uint64_t g_testNativeTokenIdFull = 0;
+// MockToken borrowing the permission manager's system HAP token as the generate
+// caller. Deleted in TearDownTestCase, which restores the borrowed token's
+// original kernel permission bits and the original process token.
+static MockToken* g_generateMockToken = nullptr;
 // Synthetic caller uid inside os account 100 (100 * 200000 + 101). The xdevice
 // test binary runs as root (uid 0), but the SA rejects uid==0 on retrieve and
 // keys records by the binder calling uid, so the process drops to this uid in
@@ -86,66 +95,59 @@ public:
     void TearDown(void) {}
 };
 
-// Creates a system HAP token with userID=100 (osAccountId=100) and grants
-// ohos.permission.QUERY_TOOL_PERMISSIONS, then switches the calling identity to
-// it. The service's check_query_tool_permission requires both CheckPermission
-// (QUERY_TOOL_PERMISSIONS) and CheckIsSystemHap(). Native tokens fail
-// CheckIsSystemHap, so a HAP token is required for GenerateTaskChallenge /
-// GenerateTaskIdentity to succeed. The os_account_id used by the SA is derived
-// from the calling uid, not from this token.
+// Sets up the two calling identities used by this suite without restarting the
+// access_token service: the generate caller borrows the permission manager's
+// system HAP token through MockToken (a kernel-level QUERY_TOOL_PERMISSIONS
+// grant), and the retrieve caller uses a native token whose permission bits
+// nativetoken_kit writes directly into the kernel. check_query_tool_permission
+// requires both CheckPermission (QUERY_TOOL_PERMISSIONS) and CheckIsSystemHap();
+// native tokens fail CheckIsSystemHap, so a HAP token is required for
+// GenerateTaskChallenge / GenerateTaskIdentity to succeed. The os_account_id
+// used by the SA is derived from the calling uid, not from this token. The
+// previous setup called GrantSelfPermission, which restarts the access_token
+// service and then raced with the follow-up InitHapToken allocation, making
+// this suite flaky.
 static void GrantTestPermission()
 {
-    // Step 1: native token with SAF permissions (gives privilege to allocate HAP tokens
-    // and restarts the access_token service). Save this native token �?it has
-    // QUERY_TOOL_PERMISSIONS + INTERACT_ACROSS_LOCAL_ACCOUNTS and is TOKEN_NATIVE,
-    // which RetrieveAuthTokenByTaskId's CheckIsSystemSa() requires.
-    GrantSelfPermission();
-    g_testNativeTokenIdFull = OHOS::IPCSkeleton::GetCallingTokenID();
-
-    // Step 2: native token with MANAGE_HAP_TOKENID (system_core APL required).
-    // InitHapToken verifies VerifyAccessToken(caller, MANAGE_HAP_TOKENID) unless the
-    // caller is root in debug mode. The native token from GrantSelfPermission (system_basic)
-    // lacks this permission, so a separate system_core native token is needed.
-    const char *hapManagePerms[] = { "ohos.permission.MANAGE_HAP_TOKENID" };
-    NativeTokenInfoParams manageInfo = {
+    // Step 1: native token for RetrieveAuthTokenByTaskId. The service's
+    // check_retrieve_auth_token_permission requires CheckIsSystemSa()
+    // (TOKEN_NATIVE) plus QUERY_TOOL_PERMISSIONS and
+    // INTERACT_ACROSS_LOCAL_ACCOUNTS. GetAccessTokenId writes these permission
+    // bits into the kernel itself, so no access_token service round-trip is
+    // needed.
+    const char *retrievePerms[] = {
+        "ohos.permission.QUERY_TOOL_PERMISSIONS",
+        "ohos.permission.INTERACT_ACROSS_LOCAL_ACCOUNTS",
+    };
+    NativeTokenInfoParams retrieveInfo = {
         .dcapsNum = 0,
-        .permsNum = 1,
+        .permsNum = 2,
         .aclsNum = 0,
         .dcaps = nullptr,
-        .perms = hapManagePerms,
+        .perms = retrievePerms,
         .acls = nullptr,
-        .processName = "saf_hap_token_allocator",
-        .aplStr = "system_core",
+        .processName = "saf_task_identity_test",
+        .aplStr = "system_basic",
     };
-    uint64_t manageTokenId = GetAccessTokenId(&manageInfo);
-    SetSelfTokenID(manageTokenId);
+    g_testNativeTokenIdFull = GetAccessTokenId(&retrieveInfo);
+    ASSERT_NE(static_cast<uint64_t>(INVALID_TOKENID), g_testNativeTokenIdFull);
 
-    // Step 3: allocate a system HAP token with userID=100.
-    HapInfoParams info = {
-        .userID = 100, // 100: osAccountId
-        .bundleName = "saf_task_identity_test",
-        .instIndex = 0,
-        .appIDDesc = "saf_task_identity_test",
-        .apiVersion = 11,
-        .isSystemApp = true,
-    };
-    PermissionStateFull permState = {
-        .permissionName = "ohos.permission.QUERY_TOOL_PERMISSIONS",
-        .isGeneral = true,
-        .resDeviceID = {"local"},
-        .grantStatus = {PERMISSION_GRANTED},
-        .grantFlags = {PERMISSION_DEFAULT_FLAG},
-    };
-    HapPolicyParams policy = {
-        .apl = APL_SYSTEM_BASIC,
-        .domain = "saf_task_identity_test",
-        .permStateList = {permState},
-    };
-    AccessTokenIDEx tokenIdEx = {0};
-    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::InitHapToken(info, policy, tokenIdEx));
-    ASSERT_NE(INVALID_TOKENID, tokenIdEx.tokenIdExStruct.tokenID);
-    g_testHapTokenIdFull = tokenIdEx.tokenIDEx;
-    SetSelfTokenID(tokenIdEx.tokenIDEx);
+    // Step 2: borrow the permission manager's system HAP token and grant
+    // QUERY_TOOL_PERMISSIONS at the kernel level for the generate caller.
+    // CheckPermission reads kernel permission state first on the service side,
+    // and the system-app bit set by MockToken passes CheckIsSystemHap, so no
+    // HAP token allocation (InitHapToken) is needed either.
+    g_generateMockToken = new MockToken(GENERATE_CALLER_PERMISSIONS, true, true);
+    ASSERT_NE(g_generateMockToken, nullptr);
+
+    std::string errorMsg = g_generateMockToken->GetMockErrorMsg();
+    if (errorMsg != "success") {
+        ASSERT_NE(g_generateMockToken->GetTokenId(), INVALID_TOKENID) << "MockToken failed: " << errorMsg;
+    } else {
+        ASSERT_NE(g_generateMockToken->GetTokenId(), INVALID_TOKENID) << "Failed to create MockToken";
+    }
+    g_testHapTokenIdFull = GetSelfTokenID();
+    ASSERT_NE(0u, g_testHapTokenIdFull);
 
     // Drop the root identity AFTER all token allocation is done: the SA keys
     // records by the binder calling uid and rejects uid==0 (root), so a root
@@ -167,12 +169,18 @@ void SafAgentFenceTaskIdentityTest::SetUpTestCase(void)
 }
 
 // Restore the root identity so gtest can write its XML report at process exit
-// (the xdevice output path is root-owned; writing it as TEST_CALLER_UID aborts).
+// (the xdevice output path is root-owned; writing it as TEST_CALLER_UID aborts),
+// then release the MockToken, which restores the borrowed HAP token's original
+// kernel permission bits and the original process token.
 void SafAgentFenceTaskIdentityTest::TearDownTestCase(void)
 {
     if (g_uidDropped) {
         setresuid(0, 0, 0);
         g_uidDropped = false;
+    }
+    if (g_generateMockToken != nullptr) {
+        delete g_generateMockToken;
+        g_generateMockToken = nullptr;
     }
 }
 

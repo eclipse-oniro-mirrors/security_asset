@@ -35,7 +35,6 @@ ohos_unittest("saf_agent_fence_test") {
   sources = [
     "src/saf_agent_fence_query_cmd_permission_test.cpp",
     "src/saf_agent_fence_gen_and_ver_ticket_test.cpp",
-    "src/saf_permission_change.cpp",
   ]
 
   deps = [
@@ -93,7 +92,6 @@ ohos_unittest("saf_agent_fence_retrieve_auth_token_test") {
 
   sources = [
     "src/saf_agent_fence_retrieve_auth_token_test.cpp",
-    "src/saf_permission_change.cpp",
   ]
 
   deps = [
@@ -111,6 +109,7 @@ ohos_unittest("saf_agent_fence_retrieve_auth_token_test") {
     "access_token:libnativetoken_shared",
     "access_token:libtokensetproc_shared",
     "access_token:libtokenid_sdk",
+    "access_token:libpermsetproc_shared",
     "bundle_framework:appexecfwk_base",
     "bundle_framework:appexecfwk_core",
     "c_utils:utils",
@@ -151,7 +150,6 @@ ohos_unittest("saf_agent_fence_task_identity_test") {
 
   sources = [
     "src/saf_agent_fence_task_identity_test.cpp",
-    "src/saf_permission_change.cpp",
   ]
 
   deps = [
@@ -169,6 +167,7 @@ ohos_unittest("saf_agent_fence_task_identity_test") {
     "access_token:libnativetoken_shared",
     "access_token:libtokensetproc_shared",
     "access_token:libtokenid_sdk",
+    "access_token:libpermsetproc_shared",
     "bundle_framework:appexecfwk_base",
     "bundle_framework:appexecfwk_core",
     "c_utils:utils",
@@ -266,7 +265,6 @@ ohos_unittest("saf_agent_fence_manual_test") {
 
   sources = [
     "src/saf_agent_fence_gen_and_ver_ticket_test_manual.cpp",
-    "src/saf_permission_change.cpp",
   ]
 
   deps = [
@@ -324,7 +322,6 @@ ohos_unittest("saf_agent_fence_stress_test") {
 
   sources = [
     "src/saf_agent_fence_stress_test.cpp",
-    "src/saf_permission_change.cpp",
   ]
 
   deps = [
@@ -383,7 +380,6 @@ ohos_unittest("saf_agent_fence_request_tool_permissions_local_test") {
 
   sources = [
     "src/saf_agent_fence_request_tool_permissions_local_test.cpp",
-    "src/saf_permission_change.cpp",
   ]
 
   deps = [
@@ -447,7 +443,6 @@ ohos_unittest("saf_agent_fence_grant_tool_permissions_by_user_local_test") {
 
   sources = [
     "src/saf_agent_fence_grant_tool_permissions_by_user_local_test.cpp",
-    "src/saf_permission_change.cpp",
   ]
 
   deps = [
@@ -519,7 +514,6 @@ ohos_unittest("saf_agent_fence_screen_lock_test") {
 
   sources = [
     "src/saf_agent_fence_screen_lock_test.cpp",
-    "src/saf_permission_change.cpp",
   ]
 
   deps = [
@@ -590,7 +584,6 @@ ohos_unittest("saf_agent_fence_query_static_cli_cmd_permissions_location_test") 
 
   sources = [
     "src/saf_agent_fence_query_static_cli_cmd_permissions_location_test.cpp",
-    "src/saf_permission_change.cpp",
   ]
 
   deps = [

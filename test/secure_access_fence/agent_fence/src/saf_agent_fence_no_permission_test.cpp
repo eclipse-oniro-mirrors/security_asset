@@ -22,7 +22,6 @@
 
 #include "saf_agent_fence.h"
 #include "saf_result_code.h"
-#include "saf_permission_change.h"
 
 using namespace testing::ext;
 namespace UnitTest::SafAgentFenceTest {
