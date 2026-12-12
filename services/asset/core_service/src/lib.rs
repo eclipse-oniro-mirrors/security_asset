@@ -32,7 +32,7 @@ use ylong_json::JsonValue;
 use lazy_static::lazy_static;
 
 use asset_common::{AutoCounter, CallingInfo, ConstAssetBlob, ConstAssetBlobArray, Counter, TaskManager,
-    OwnerType, Group, MutAssetBlob, MutAssetBlobArrayChangeable, ProcessInfo
+    OwnerType, Group, MutAssetBlob, MutAssetBlobArrayChangeable, ProcessInfo, MAX_GROUP_ID_COUNT
 };
 use asset_crypto_manager::{crypto_manager::CryptoManager, db_key_operator::get_db_key};
 use asset_db_operator::{
@@ -374,7 +374,7 @@ extern "C" {
 fn construct_group_calling_infos(user_id: i32, owner: Vec<u8>,uid: u64) -> Vec<CallingInfo> {
     let mut group_id_blobs: Vec<Vec<u8>> = Vec::new();
     let mut group_id_blobs_ptr_record = Vec::new();
-    for _i in 0..512 {
+    for _i in 0..MAX_GROUP_ID_COUNT {
         let mut data_blob = vec![0u8; 128];
         let data_blob_ptr = MutAssetBlob { size: data_blob.len() as u32, data: data_blob.as_mut_ptr() };
         group_id_blobs_ptr_record.push(data_blob_ptr);

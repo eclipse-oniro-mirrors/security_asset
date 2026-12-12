@@ -89,6 +89,11 @@ pub struct MutAssetBlobArrayChangeable {
     pub blobs: *mut MutAssetBlob,
 }
 
+/// Max count of asset access groups pre-allocated for the group ids buffer
+/// passed to `GetCallingHapGroups`. Must stay in sync with
+/// `ASSET_MAX_GROUP_ID_COUNT` in services/asset/os_dependency/inc/bms_wrapper.h.
+pub const MAX_GROUP_ID_COUNT: usize = 512;
+
 macros_lib::impl_enum_trait! {
     /// The type of the calling.
     #[repr(C)]

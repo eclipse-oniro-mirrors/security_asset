@@ -137,7 +137,9 @@ fn process_common_event_async(reason: SystemAbilityOnDemandReason) {
         handle_package_removed(&want);
     } else if reason_name == "usual.event.USER_REMOVED" {
         logi!("on_start by user remove");
-        let _ = delete_user_de_dir(reason.extra_data.code);
+        if let Err(e) = delete_user_de_dir(reason.extra_data.code) {
+            loge!("[FATAL]Delete user DE directory failed on start event, err:[{}]", e.code);
+        }
         listener::notify_on_user_removed(reason.extra_data.code);
     } else if reason_name == "usual.event.CHARGING" {
         listener::on_charging();
