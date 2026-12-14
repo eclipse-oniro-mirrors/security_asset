@@ -212,8 +212,17 @@ void ProcessBundleInfos(const std::vector<AppExecFwk::BundleInfo> &bundleInfos,
 
 int32_t ProcessGroupIds(AssetGroupInfo &assetGroupInfo, MutAssetBlobArrayChangeable *groupIds)
 {
+    // The caller pre-allocates the blob array and passes the capacity in groupIds->size;
+    // the group count returned by BMS is cross-process controlled data, so the capacity
+    // must be checked before each blob[i] access to avoid heap out-of-bounds writes.
+    uint32_t capacity = groupIds->size;
     size_t i = 0;
     for (const std::string &groupId : assetGroupInfo.assetAccessGroups) {
+        if (i >= capacity) {
+            LOGE("[FATAL]The group id count %{public}zu exceeds the buffer capacity %{public}u",
+                assetGroupInfo.assetAccessGroups.size(), capacity);
+            return ASSET_OUT_OF_MEMORY;
+        }
         if (memcpy_s(groupIds->blob[i].data, groupIds->blob[i].size,
             groupId.c_str(), groupId.size()) != EOK) {
             LOGE("[FATAL]The grooupId buffer is too small. Expect size: %{public}zu, actual size: %{public}u",
@@ -382,6 +391,10 @@ int32_t IsDbInCeRemoveList(const char *db_name, bool *is_in_list)
 
 int32_t GetCallingHapGroups(uint64_t uid, MutAssetBlobArrayChangeable *groupIds, Asset_Blob *developerId)
 {
+    if (groupIds == nullptr || developerId == nullptr) {
+        LOGE("[FATAL]Invalid group ids or developer id buffer.");
+        return ASSET_INVALID_ARGUMENT;
+    }
     auto bundleMgr = GetBundleMgr();
     if (bundleMgr == nullptr) {
         LOGE("[FATAL]bundleMgr is nullptr, please check.");

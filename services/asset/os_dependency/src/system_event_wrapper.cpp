@@ -14,6 +14,7 @@
  */
 
 #include <ctime>
+#include <mutex>
 #include <utility>
 #include <type_traits>
 
@@ -261,9 +262,16 @@ private:
     const EventCallBack eventCallBack;
 };
 
+// Guards g_eventHandler and g_pinEventHandler: subscribe/unsubscribe can be
+// called concurrently from the startup thread and the samgr callback threads
+// (COMMON_EVENT_SERVICE_ID online/offline), so every read-modify-write of the
+// two global handlers must be serialized.
+std::mutex g_eventMutex;
 std::shared_ptr<SystemEventHandler> g_eventHandler = nullptr;
 std::shared_ptr<SystemEventHandler> g_pinEventHandler = nullptr;
-bool SubscribePinEvent(const EventCallBack eventCallBack)
+
+// Requires g_eventMutex held: reads and writes g_pinEventHandler.
+bool SubscribePinEventInner(const EventCallBack eventCallBack)
 {
     MatchingSkills matchingSkills;
     matchingSkills.AddEvent(COMMON_EVENT_USER_PIN_CREATED);
@@ -281,7 +289,8 @@ bool SubscribePinEvent(const EventCallBack eventCallBack)
     return CommonEventManager::SubscribeCommonEvent(g_pinEventHandler);
 }
 
-bool UnSubscribePinEvent(void)
+// Requires g_eventMutex held: reads and writes g_pinEventHandler.
+bool UnSubscribePinEventInner(void)
 {
     if (g_pinEventHandler == nullptr) {
         LOGW("Asset pin event handler is nullptr, no need to unsubscribe.");
@@ -297,7 +306,8 @@ bool UnSubscribePinEvent(void)
 
 bool SubscribeSystemEvent(const EventCallBack eventCallBack)
 {
-    bool ret = SubscribePinEvent(eventCallBack);
+    std::lock_guard<std::mutex> lock(g_eventMutex);
+    bool ret = SubscribePinEventInner(eventCallBack);
     LOGI("Subscribe pin event res: %{public}d", ret);
 
     MatchingSkills matchingSkills;
@@ -328,7 +338,8 @@ bool SubscribeSystemEvent(const EventCallBack eventCallBack)
 
 bool UnSubscribeSystemEvent(void)
 {
-    bool ret = UnSubscribePinEvent();
+    std::lock_guard<std::mutex> lock(g_eventMutex);
+    bool ret = UnSubscribePinEventInner();
     LOGI("UnSubscribe pin event res: %{public}d", ret);
 
     if (g_eventHandler == nullptr) {

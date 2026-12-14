@@ -46,6 +46,11 @@ typedef struct {
     Asset_Blob *blob;
 } MutAssetBlobArrayChangeable;
 
+// The max count of asset access groups that the caller pre-allocates for the
+// group ids buffer passed to GetCallingHapGroups. Keep in sync with
+// MAX_GROUP_ID_COUNT in services/asset/common/src/lib.rs.
+#define ASSET_MAX_GROUP_ID_COUNT 512
+
 typedef struct {
     uint32_t uid;
 } NativeInfo;
