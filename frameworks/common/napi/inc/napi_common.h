@@ -17,6 +17,7 @@
 #define SAF_ASSET_NAPI_COMMON_H
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "napi/native_api.h"
@@ -78,7 +79,7 @@ napi_status ValidateTaskIdentityInfo(const napi_env env, const SAF::TaskIdentity
 
 #define NAPI_THROW_BASE(env, condition, ret, code, message)             \
 if ((condition)) {                                                      \
-    LOGE("[FATAL][NAPI]errCode:%{public}d, %{public}s", (code), (message));    \
+    LOGE("[FATAL][NAPI]errorCode:%{public}d, errorMessage: %{public}s", (code), (message));    \
     napi_throw((env), NapiCreateError((env), (code), (message)));         \
     return (ret);                                                       \
 }
@@ -241,6 +242,10 @@ napi_value CreateAsyncWork(napi_env env, napi_callback_info info, std::unique_pt
     const char *resourceName);
 
 void AddUint32Property(const napi_env env, napi_value object, const char *name, uint32_t value);
+
+int32_t MapExternalErrCode(int32_t resultCode);
+
+std::string GetExternalErrMessage(int32_t resultCode);
 
 } // SAF_ASSET_COMMON
 } // Security

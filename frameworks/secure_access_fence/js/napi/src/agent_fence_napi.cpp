@@ -995,7 +995,7 @@ napi_value NapiRequestControlAppPermissionFromUser(const napi_env env, napi_call
         size_t argc = DOUBLE_ARG_COUNT;
         napi_value argv[DOUBLE_ARG_COUNT] = { nullptr, nullptr };
         NAPI_CALL_RETURN_ERR(env, napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr));
-        NAPI_THROW_RETURN_ERR(env, argc < DOUBLE_ARG_COUNT, INVALID_PARAMETER,
+        NAPI_THROW_RETURN_ERR(env, argc < DOUBLE_ARG_COUNT, GENERAL_PARAMETER_ERROR,
             "Invalid parameter. Invalid number of arguments");
         napi_status refStatus = napi_create_reference(env, argv[0], NAPI_REF_COUNT, &asyncContext->contextRef);
         NAPI_THROW_RETURN_ERR(env, refStatus != napi_ok, INVALID_PARAMETER, "Invalid parameter. context is invalid.");

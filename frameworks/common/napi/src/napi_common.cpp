@@ -136,7 +136,7 @@ namespace {
             NAPI_CALL_RETURN_VOID(env, napi_resolve_deferred(env, context->deferred, result));
         } else {
             AgentFenceErrorCode errCode = MapErrorCode(context->result);
-            LOGE("[FATAL][NAPI]reject promise, errCode:%{public}d, %{public}s",
+            LOGE("[FATAL][NAPI]reject promise, errorCode:%{public}d, errorMessage:%{public}s",
                 static_cast<int32_t>(errCode), GetErrorMessage(errCode).c_str());
             napi_value result = NapiCreateError(env, static_cast<int32_t>(errCode), GetErrorMessage(errCode).c_str());
             NAPI_CALL_RETURN_VOID(env, napi_reject_deferred(env, context->deferred, result));
@@ -892,10 +892,11 @@ napi_status NapiGetProperty(const napi_env env, napi_value object, SAF::AppInfo 
     NAPI_RETURN_IF_VALUE_UNDEFINED(env, object);
     napi_value propValue = nullptr;
     napi_status status = napi_get_named_property(env, object, "bundleName", &propValue);
-    NAPI_THROW_RETURN_ERR(env, status != napi_ok, INVALID_PARAMETER, "Invalid parameter. bundleName is required.");
+    NAPI_THROW_RETURN_ERR(env, status != napi_ok, GENERAL_PARAMETER_ERROR,
+        "Invalid parameter. bundleName is required.");
     NAPI_CALL_RETURN_ERR(env, NapiGetProperty(env, propValue, appInfo.bundleName));
     status = napi_get_named_property(env, object, "index", &propValue);
-    NAPI_THROW_RETURN_ERR(env, status != napi_ok, INVALID_PARAMETER, "Invalid parameter. index is required.");
+    NAPI_THROW_RETURN_ERR(env, status != napi_ok, GENERAL_PARAMETER_ERROR, "Invalid parameter. index is required.");
     NAPI_CALL_RETURN_ERR(env, NapiGetProperty(env, propValue, appInfo.index));
     return napi_ok;
 }
@@ -905,7 +906,7 @@ napi_status NapiGetProperty(const napi_env env, napi_value object, std::vector<S
     NAPI_RETURN_IF_VALUE_UNDEFINED(env, object);
     uint32_t count = 0;
     NAPI_CALL_RETURN_ERR(env, napi_get_array_length(env, object, &count));
-    NAPI_THROW_RETURN_ERR(env, count == 0, INVALID_PARAMETER, "Invalid parameter. AppInfo cannot be empty");
+    NAPI_THROW_RETURN_ERR(env, count == 0, GENERAL_PARAMETER_ERROR, "Invalid parameter. AppInfo cannot be empty");
     for (uint32_t i = 0; i < count; ++i) {
         napi_value item = nullptr;
         NAPI_CALL_RETURN_ERR(env, napi_get_element(env, object, i, &item));
@@ -960,6 +961,16 @@ napi_value MapErrCodeToBusinessError(const napi_env env, int32_t resultCode)
 {
     AgentFenceErrorCode errCode = MapErrorCode(resultCode);
     return NapiCreateError(env, static_cast<int32_t>(errCode), GetErrorMessage(errCode).c_str());
+}
+
+int32_t MapExternalErrCode(int32_t resultCode)
+{
+    return static_cast<int32_t>(MapErrorCode(resultCode));
+}
+
+std::string GetExternalErrMessage(int32_t resultCode)
+{
+    return GetErrorMessage(MapErrorCode(resultCode));
 }
 } // SAF_ASSET_COMMON
 } // Security
