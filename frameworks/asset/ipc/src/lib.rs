@@ -60,6 +60,8 @@ macros_lib::impl_enum_trait! {
         BatchRemove,
         /// Code for BatchUpdate.
         BatchUpdate,
+        /// Code for BMS to update the APPID of an installed app.
+        UpdateAppId,
         /// Generate a PSI/PIR target in the Asset service.
         PrivacyGenTarget = 101,
         /// Decrypt one HE ciphertext in the Asset service; postprocessing stays in the caller.

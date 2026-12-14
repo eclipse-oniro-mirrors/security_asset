@@ -90,6 +90,18 @@ int32_t GetBundleInfo(AssetGroupInfo &assetGroupInfo, ProcessInfo *processInfo)
     }
     processInfo->hapInfo.appId.size = assetGroupInfo.appId.size();
 
+    // Copy the app identifier (only present for HAP apps, empty for native).
+    if (!assetGroupInfo.appIdentifier.empty()) {
+        if (memcpy_s(processInfo->hapInfo.appIdentifier.data, processInfo->hapInfo.appIdentifier.size,
+            assetGroupInfo.appIdentifier.c_str(), assetGroupInfo.appIdentifier.size()) != EOK) {
+            LOGE("[FATAL]The app identifier buffer is too small.");
+            return ASSET_OUT_OF_MEMORY;
+        }
+        processInfo->hapInfo.appIdentifier.size = assetGroupInfo.appIdentifier.size();
+    } else {
+        processInfo->hapInfo.appIdentifier.size = 0;
+    }
+
     if (processInfo->hapInfo.groupId.data == nullptr || processInfo->hapInfo.groupId.size == 0) {
         return ASSET_SUCCESS;
     }
@@ -260,7 +272,34 @@ int32_t ProcessDeveloperId(AssetGroupInfo &assetGroupInfo, Asset_Blob *developer
     return ASSET_SUCCESS;
 }
 
+/// The bundle manager service runs in the foundation process (confirmed on
+/// device, 2026-12-10). The caller is pinned by the native token type plus
+/// the BMS native token process name. The local IPC layer does not carry
+/// the caller system ability id, so the process name is the strongest
+constexpr const char *BMS_PROCESS_NAME = "foundation";
 } // namespace
+
+bool IsCallerBms()
+{
+    // Only the bundle manager service may trigger the APPID migration: the
+    // dlopen so is loaded inside the BMS process, so the call must originate
+    // from the BMS process with a native (system ability) token.
+    uint32_t callerToken = IPCSkeleton::GetCallingTokenID();
+    if (AccessTokenKit::GetTokenTypeFlag(callerToken) != ATokenTypeEnum::TOKEN_NATIVE) {
+        LOGE("[IPC]Asset update app id: the caller token type is not native, reject.");
+        return false;
+    }
+    NativeTokenInfo nativeTokenInfo;
+    if (AccessTokenKit::GetNativeTokenInfo(callerToken, nativeTokenInfo) != RET_SUCCESS) {
+        LOGE("[IPC]Asset update app id: get the native token info failed, reject.");
+        return false;
+    }
+    if (nativeTokenInfo.processName != BMS_PROCESS_NAME) {
+        LOGE("[IPC]Asset update app id: the caller is not the BMS process, reject.");
+        return false;
+    }
+    return true;
+}
 
 int32_t GetCallingProcessInfo(uint32_t userId, uint64_t uid, ProcessInfo *processInfo, bool preload)
 {

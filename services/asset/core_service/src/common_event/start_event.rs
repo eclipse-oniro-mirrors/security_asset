@@ -23,7 +23,6 @@ use asset_file_operator::de_operator::delete_user_de_dir;
 use asset_log::{loge, logi, logw};
 use system_ability_fwk::cxx_share::SystemAbilityOnDemandReason;
 
-use crate::operations::old_appid_upgrade;
 use crate::{common_event::listener, unload_sa, unload_sa_with_delay, DELAYED_UNLOAD_TIME_FOR_COMMON_EVENT_IN_SEC, PackageInfo, PackageInfoFfi, WantParser};
 
 const USER_ID: &str = "userId";
@@ -37,7 +36,7 @@ const GROUP_IDS: &str = "assetAccessGroups";
 const KEEP_DATA: &str = "keepData";
 const UID: &str = "uid";
 const NET_CONN_STATE_CONNECTED: &str = "3";
-const DEFAULT_APP_INDEX: &str = "0";
+const APP_IDENTIFIER: &str = "appIdentifier";
 
 struct PackageRemovedWant<'a>(&'a HashMap<String, String>);
 impl WantParser<PackageInfo> for PackageRemovedWant<'_> {
@@ -85,21 +84,25 @@ impl WantParser<PackageInfo> for PackageRemovedWant<'_> {
                 ErrCode::InvalidArgument, "[FATAL]Parse removed appIndex fail!"),
         };
 
-        // parse groups from want
-        let (developer_id, group_ids) = match (self.0.get(DEVELOPER_ID), self.0.get(GROUP_IDS)) {
-            (Some(developer_id), Some(group_ids)) => {
+        // parse developer id and groups from want
+        let developer_id = self.0.get(DEVELOPER_ID).map(|v| v.to_string());
+        let group_ids = match self.0.get(GROUP_IDS) {
+            Some(group_ids) => {
                 let group_ids: Vec<String> =
                     group_ids.split(GROUP_SEPARATOR).map(|group_id| group_id.to_string()).collect();
-                (Some(developer_id.to_string()), Some(group_ids))
+                Some(group_ids)
             },
-            _ => (None, None),
+            None => None,
         };
 
         // parse keepdata from want: assets are retained only when explicitly
         // true (BMS publishes the "keepData" param).
         let keepdata = self.0.get(KEEP_DATA).map(|v| v == "true").unwrap_or(false);
 
-        Ok(PackageInfo { user_id, app_index, app_id, developer_id, group_ids, bundle_name, keepdata })
+        // parse appIdentifier from want (optional: older BMS may not carry
+        // it — the uninstall flow still runs, only the AAD wrap is skipped).
+        let app_identifier = self.0.get(APP_IDENTIFIER).map(|v| v.to_string()).unwrap_or_default();
+        Ok(PackageInfo { user_id, app_index, app_id, developer_id, group_ids, bundle_name, app_identifier, keepdata })
     }
 }
 
@@ -130,6 +133,10 @@ fn handle_package_removed(want: &HashMap<String, String>) {
             developer_id,
             group_ids,
             bundle_name,
+            app_identifier: ConstAssetBlob {
+                size: package_info.app_identifier.len() as u32,
+                data: package_info.app_identifier.as_ptr(),
+            },
             keepdata: package_info.keepdata,
         });
     };
@@ -140,7 +147,6 @@ struct UninstallDataClearedInfo {
     bundle_name: String,
     app_id: Option<String>,
     app_index: Option<i32>,
-    developer_id: Option<String>,
     group_ids: Option<Vec<String>>,
 }
 
@@ -169,14 +175,15 @@ impl WantParser<UninstallDataClearedInfo> for UninstallDataClearedWant<'_> {
                 ErrCode::InvalidArgument, "[FATAL]Get cleared bundleName fail!");
         };
 
-        // parse groups from want
-        let (developer_id, group_ids) = match (self.0.get(DEVELOPER_ID), self.0.get(GROUP_IDS)) {
-            (Some(developer_id), Some(group_ids)) => {
+        // parse groups from want (the developer id is no longer carried by
+        // the 5-param event contract, it is taken from the keepdata entry).
+        let group_ids = match self.0.get(GROUP_IDS) {
+            Some(group_ids) => {
                 let group_ids: Vec<String> =
                     group_ids.split(GROUP_SEPARATOR).map(|group_id| group_id.to_string()).collect();
-                (Some(developer_id.to_string()), Some(group_ids))
+                Some(group_ids)
             },
-            _ => (None, None),
+            None => None,
         };
 
         // parse the identity of the app that triggered the clear (BMS carries
@@ -189,7 +196,6 @@ impl WantParser<UninstallDataClearedInfo> for UninstallDataClearedWant<'_> {
             bundle_name: bundle_name.to_string(),
             app_id,
             app_index,
-            developer_id,
             group_ids,
         })
     }
@@ -202,63 +208,81 @@ fn handle_uninstall_data_cleared(want: &HashMap<String, String>) {
             info.bundle_name,
             info.app_id,
             info.app_index,
-            info.developer_id,
             info.group_ids,
         );
     }
 }
 
-struct PackageChangedInfo {
+
+struct PackageAddedInfo {
     user_id: i32,
     bundle_name: String,
+    app_id: String,
     app_index: i32,
+    app_identifier: String,
 }
 
-struct PackageChangedWant<'a>(&'a HashMap<String, String>);
-impl WantParser<PackageChangedInfo> for PackageChangedWant<'_> {
-    fn parse(&self) -> Result<PackageChangedInfo> {
+struct PackageAddedWant<'a>(&'a HashMap<String, String>);
+impl WantParser<PackageAddedInfo> for PackageAddedWant<'_> {
+    fn parse(&self) -> Result<PackageAddedInfo> {
         // parse user id from want
         let Some(user_id) = self.0.get(USER_ID) else {
             return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
-                ErrCode::InvalidArgument, "[FATAL]Get changed userId fail!");
+                ErrCode::InvalidArgument, "[FATAL]Get added userId fail!");
         };
         let user_id = match user_id.parse::<i32>() {
             Ok(user_id) => user_id,
             _ => return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
-                ErrCode::InvalidArgument, "[FATAL]Parse changed userId fail!"),
+                ErrCode::InvalidArgument, "[FATAL]Parse added userId fail!"),
         };
 
         // parse bundle name from want
         let Some(bundle_name) = self.0.get(BUNDLE_NAME) else {
             return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
-                ErrCode::InvalidArgument, "[FATAL]Get changed bundleName fail!");
+                ErrCode::InvalidArgument, "[FATAL]Get added bundleName fail!");
         };
+
+        // parse the current app id of the installed app (required) and the
+        // stable app identifier (optional).
+        let Some(app_id) = self.0.get(APP_ID) else {
+            return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
+                ErrCode::InvalidArgument, "[FATAL]Get added appId fail!");
+        };
+        let app_identifier = self.0.get(APP_IDENTIFIER).cloned().unwrap_or_default();
 
         // parse app index from want; the common app index is 0, the clone app
         // index ranges from 1 to 100.
         let app_index = match self.0.get(APP_INDEX) {
             Some(app_index) => app_index.as_str(),
             None => {
-                logw!("[WARNING]Get changed appIndex fail, default as index 0.");
-                DEFAULT_APP_INDEX
+                logw!("[WARNING]Get added appIndex fail, default as index 0.");
+                "0"
             },
         };
         let app_index = match app_index.parse::<i32>() {
             Ok(app_index) => app_index,
             _ => return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
-                ErrCode::InvalidArgument, "[FATAL]Parse changed appIndex fail!"),
+                ErrCode::InvalidArgument, "[FATAL]Parse added appIndex fail!"),
         };
 
-        Ok(PackageChangedInfo { user_id, bundle_name: bundle_name.to_string(), app_index })
+        Ok(PackageAddedInfo {
+            user_id,
+            bundle_name: bundle_name.to_string(),
+            app_id: app_id.to_string(),
+            app_index,
+            app_identifier,
+        })
     }
 }
 
-fn handle_package_changed(want: &HashMap<String, String>) {
-    if let Ok(info) = PackageChangedWant(want).parse() {
-        old_appid_upgrade::upgrade_db_data_on_package_changed(
+fn handle_package_added(want: &HashMap<String, String>) {
+    if let Ok(info) = PackageAddedWant(want).parse() {
+        crate::appid_migration::migrate_appid_data_on_package_added(
             info.user_id,
             &info.bundle_name,
+            &info.app_id,
             info.app_index,
+            &info.app_identifier,
         );
     };
 }
@@ -275,9 +299,9 @@ fn process_common_event_async(reason: SystemAbilityOnDemandReason) {
     } else if reason_name == "usual.event.PACKAGE_UNINSTALLED_DATA_CLEARED" {
         let want = reason.extra_data.want();
         handle_uninstall_data_cleared(&want);
-    } else if reason_name == "usual.event.PACKAGE_CHANGED" {
+    } else if reason_name == "usual.event.PACKAGE_ADDED" {
         let want = reason.extra_data.want();
-        handle_package_changed(&want);
+        handle_package_added(&want);
     } else if reason_name == "usual.event.USER_REMOVED" {
         logi!("on_start by user remove");
         if let Err(e) = delete_user_de_dir(reason.extra_data.code) {

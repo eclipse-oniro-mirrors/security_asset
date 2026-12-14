@@ -38,6 +38,8 @@ pub struct CallingInfo {
     owner_type: OwnerType,
     owner_info: Vec<u8>,
     group: Option<Group>,
+    /// The app identifier from BMS, used for APPID migration (optional).
+    app_identifier: Option<Vec<u8>>,
 }
 
 impl CallingInfo {
@@ -48,7 +50,7 @@ impl CallingInfo {
 
     /// Build identity of the specified owner.
     pub fn new(user_id: i32, owner_type: OwnerType, owner_info: Vec<u8>, group: Option<Group>) -> Self {
-        Self { user_id, owner_type, owner_info, group }
+        Self { user_id, owner_type, owner_info, group, app_identifier: None }
     }
 
     /// Build a instance of CallingInfo.
@@ -70,13 +72,15 @@ impl CallingInfo {
                     },
                     _ => None,
                 };
-                CallingInfo { user_id: user_id as i32, owner_type: process_info.owner_type, owner_info, group }
+                CallingInfo { user_id: user_id as i32, owner_type: process_info.owner_type, owner_info, group,
+                    app_identifier: hap_info.app_identifier.clone() }
             },
             ProcessInfoDetail::Native(native_info) => {
                 owner_info.append(&mut process_info.process_name.clone());
                 owner_info.append(&mut "_".to_string().as_bytes().to_vec());
                 owner_info.append(&mut native_info.uid.to_string().as_bytes().to_vec());
-                CallingInfo { user_id: user_id as i32, owner_type: process_info.owner_type, owner_info, group: None }
+                CallingInfo { user_id: user_id as i32, owner_type: process_info.owner_type, owner_info, group: None,
+                    app_identifier: None }
             },
         }
     }
@@ -115,6 +119,11 @@ impl CallingInfo {
             Some(group) => Some(&group.group_id),
             _ => None,
         }
+    }
+
+    /// Get the app identifier of the calling (present for hap callers).
+    pub fn app_identifier(&self) -> Option<&Vec<u8>> {
+        self.app_identifier.as_ref()
     }
 
     /// Get group (developer id + group id) of calling.
@@ -162,7 +171,7 @@ fn test_build_callig_info_specific_and_hap() {
         user_id: 0,
         owner_type: OwnerType::Hap,
         process_name,
-        process_info_detail: ProcessInfoDetail::Hap(HapInfo { app_id, app_index, group_id, developer_id }),
+        process_info_detail: ProcessInfoDetail::Hap(HapInfo { app_id, app_index, group_id, developer_id, app_identifier: None }),
     };
 
     let calling_info = CallingInfo::build(Some(Value::Number(specific_user_id)), &process_info);
@@ -184,7 +193,7 @@ fn test_build_callig_info_hap() {
         user_id,
         owner_type: OwnerType::Hap,
         process_name,
-        process_info_detail: ProcessInfoDetail::Hap(HapInfo { app_id, app_index, group_id, developer_id }),
+        process_info_detail: ProcessInfoDetail::Hap(HapInfo { app_id, app_index, group_id, developer_id, app_identifier: None }),
     };
 
     let calling_info = CallingInfo::build(None, &process_info);

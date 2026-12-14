@@ -59,13 +59,15 @@ pub struct KeepdataEntry {
     pub developer_id: String,
     /// The group ids the app belongs to, recorded only when app_index == 0.
     pub group_ids: Vec<String>,
+    /// The app identifier, recorded for APPID migration (empty = absent).
+    pub app_identifier: String,
 }
 
 impl KeepdataEntry {
     /// Encode into a single line: `bundle|appId|appIndex|devId|gids`.
     fn encode(&self) -> String {
         format!(
-            "{}{}{}{}{}{}{}{}{}",
+            "{}{}{}{}{}{}{}{}{}{}{}",
             self.bundle_name,
             FIELD_SEPARATOR,
             self.app_id,
@@ -74,14 +76,19 @@ impl KeepdataEntry {
             FIELD_SEPARATOR,
             self.developer_id,
             FIELD_SEPARATOR,
-            self.group_ids.join(&GROUP_ID_SEPARATOR.to_string())
+            self.group_ids.join(&GROUP_ID_SEPARATOR.to_string()),
+            FIELD_SEPARATOR,
+            self.app_identifier
         )
     }
 
     /// Decode from a single line; returns None on malformed input.
     fn decode(line: &str) -> Option<KeepdataEntry> {
         let fields: Vec<&str> = line.split(FIELD_SEPARATOR).collect();
-        if fields.len() != 5 {
+        // Backward compatibility: the old 5-field format (before the
+        // app_identifier column was added in V5) is tolerated with an empty
+        // app_identifier, so the historical keepdata records survive the OTA.
+        if fields.len() != 5 && fields.len() != 6 {
             return None;
         }
         let app_index = fields[2].parse::<i32>().ok()?;
@@ -95,6 +102,7 @@ impl KeepdataEntry {
             } else {
                 fields[4].split(GROUP_ID_SEPARATOR).map(|s| s.to_string()).collect()
             },
+            app_identifier: if fields.len() == 6 { fields[5].to_string() } else { String::new() },
         })
     }
 }

@@ -37,8 +37,10 @@ pub const DB_UPGRADE_VERSION_V1: u32 = 1;
 pub const DB_UPGRADE_VERSION_V2: u32 = 2;
 /// Version V3 number for upgrade database
 pub const DB_UPGRADE_VERSION_V3: u32 = 3;
+/// Version V4 number for upgrade database
+pub const DB_UPGRADE_VERSION_V4: u32 = 4;
 /// Latest version number for upgrade database
-pub const DB_UPGRADE_VERSION: u32 = 4;
+pub const DB_UPGRADE_VERSION: u32 = 5;
 
 /// Version 1 number
 pub const DB_DATA_VERSION_V1: u32 = 1;
@@ -114,6 +116,8 @@ pub mod column {
     pub const EXT_INFO: &str = "ExtInfo";
     /// Column name of the wrap type info.
     pub const WRAP_TYPE: &str = "WrapType";
+    /// Column name of the app identifier, non-empty means transitional state.
+    pub const APP_IDENTIFIER: &str = "AppIdentifier";
 }
 
 /// Column name of asset database.
@@ -168,6 +172,7 @@ pub(crate) const COLUMN_INFO: &[ColumnInfo] = &[
     ColumnInfo { name: column::SYNC_STATUS, data_type: DataType::Number, is_primary_key: false, not_null: true },
     ColumnInfo { name: column::EXT_INFO, data_type: DataType::Bytes, is_primary_key: false, not_null: false },
     ColumnInfo { name: column::WRAP_TYPE, data_type: DataType::Number, is_primary_key: false, not_null: true },
+    ColumnInfo { name: column::APP_IDENTIFIER, data_type: DataType::Bytes, is_primary_key: false, not_null: false },
 ];
 
 pub(crate) const ADAPT_CLOUD_COLUMN_INFO: &[ColumnInfo] = &[
@@ -209,6 +214,7 @@ pub(crate) const COMBINE_COLUMN_INFO: &[ColumnInfo] = &[
     ColumnInfo { name: column::SYNC_STATUS, data_type: DataType::Number, is_primary_key: false, not_null: true },
     ColumnInfo { name: column::EXT_INFO, data_type: DataType::Bytes, is_primary_key: false, not_null: false },
     ColumnInfo { name: column::WRAP_TYPE, data_type: DataType::Number, is_primary_key: false, not_null: true },
+    ColumnInfo { name: column::APP_IDENTIFIER, data_type: DataType::Bytes, is_primary_key: false, not_null: false },
     ColumnInfo { name: adapt_column::OLD_GLOBAL_ID, data_type: DataType::Bytes, is_primary_key: false, not_null: false },
     ColumnInfo { name: adapt_column::NEW_GLOBAL_ID, data_type: DataType::Bytes, is_primary_key: false, not_null: false },
     ColumnInfo { name: adapt_column::NEW_CLOUD_VERSION, data_type: DataType::Bytes, is_primary_key: false, not_null: false },
@@ -314,6 +320,16 @@ pub(crate) const UPGRADE_COLUMN_INFO: &[UpgradeColumnInfo] = &[UpgradeColumnInfo
         not_null: true,
     },
     default_value: Some(Value::Number(WrapType::Never as u32)),
+}];
+
+pub(crate) const UPGRADE_COLUMN_INFO_V5: &[UpgradeColumnInfo] = &[UpgradeColumnInfo {
+    base_info: ColumnInfo {
+        name: column::APP_IDENTIFIER,
+        data_type: DataType::Bytes,
+        is_primary_key: false,
+        not_null: false,
+    },
+    default_value: None,
 }];
 
 /// Options for batch query.
