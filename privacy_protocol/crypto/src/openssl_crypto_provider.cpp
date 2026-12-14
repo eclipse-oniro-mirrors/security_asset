@@ -206,7 +206,7 @@ int32_t DeriveAesKey(const Bytes &seed, const ProtocolParams &params,
     return PRIVACY_PROTOCOL_SUCCESS;
 }
 
-// Authenticated PIR1 header; byte layout is documented in GET_SEARCH_RESULT_CRYPTO_GUIDE.md.
+// The PIR1 frame header is authenticated as AES-GCM associated data.
 Bytes BuildFrameHeader(const ProtocolParams &params, std::uint32_t ciphertextSize)
 {
     Bytes header(FRAME_HEADER_SIZE, 0);

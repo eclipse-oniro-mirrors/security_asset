@@ -24,7 +24,7 @@ namespace OHOS::Security::PrivacyComputation::internal {
 
 // Built-in implementations used when no integration override is registered.
 // These factories and provider interfaces are internal; business callers only
-// see the two public privacy_protocol operations.
+// see the four public privacy_protocol operations.
 std::shared_ptr<const IHashProvider> GetOpenSslHashProvider() noexcept;
 std::shared_ptr<IRandomSource> GetOpenSslRandomSource() noexcept;
 std::shared_ptr<const IPirValueCrypto> GetOpenSslPirValueCrypto() noexcept;

@@ -15,6 +15,7 @@ import("//build/ohos.gni")
 ohos_static_library("asset_privacy") {
   sources = [
     "src/privacy_service.cpp",
+    "src/privacy_identity_resolver.cpp",
     "src/huks_seed_deriver.cpp",
   ]
   include_dirs = [
@@ -27,6 +28,9 @@ ohos_static_library("asset_privacy") {
   deps = [ "../../../privacy_protocol:privacy_protocol" ]
   external_deps = [
     "bounds_checking_function:libsec_shared",
+    "bundle_framework:appexecfwk_base",
+    "bundle_framework:appexecfwk_core",
+    "samgr:samgr_proxy",
     "c_utils:utils",
     "hilog:libhilog",
     "huks:libhukssdk",

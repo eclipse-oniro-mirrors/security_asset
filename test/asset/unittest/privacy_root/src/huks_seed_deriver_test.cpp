@@ -230,7 +230,7 @@ HWTEST_F(HuksSeedDeriverTest, Derive_001, TestSize.Level1)
 {
     HeSeed seed;
     const auto salt = Salt();
-    ASSERT_EQ(HuksSeedDeriver().Derive({20010001, 100}, salt, seed), PRIVACY_PROTOCOL_SUCCESS);
+    ASSERT_EQ(HuksSeedDeriver().Derive({100}, salt, seed), PRIVACY_PROTOCOL_SUCCESS);
     EXPECT_EQ(g_calls.algorithm, HKS_ALG_HKDF);
     EXPECT_EQ(g_calls.purpose, HKS_KEY_PURPOSE_DERIVE);
     EXPECT_EQ(g_calls.digest, HKS_DIGEST_SHA256);
@@ -256,7 +256,7 @@ HWTEST_F(HuksSeedDeriverTest, Derive_002, TestSize.Level2)
     g_calls.initResult = HKS_ERROR_NOT_EXIST;
     HeSeed seed;
     seed.bytes.fill(0x99);
-    EXPECT_EQ(HuksSeedDeriver().Derive({20010001, 100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
+    EXPECT_EQ(HuksSeedDeriver().Derive({100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
     EXPECT_EQ(seed.bytes.front(), 0x99);
     EXPECT_EQ(g_calls.updates, 0U);
     EXPECT_EQ(g_calls.aborts, 0U);
@@ -273,7 +273,7 @@ HWTEST_F(HuksSeedDeriverTest, Derive_003, TestSize.Level2)
     g_calls.updateResult = HKS_ERROR_CRYPTO_ENGINE_ERROR;
     HeSeed seed;
     seed.bytes.fill(0x99);
-    EXPECT_EQ(HuksSeedDeriver().Derive({20010001, 100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
+    EXPECT_EQ(HuksSeedDeriver().Derive({100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
     EXPECT_EQ(seed.bytes.front(), 0x99);
     EXPECT_EQ(g_calls.finishes, 0U);
     EXPECT_EQ(g_calls.aborts, 1U);
@@ -289,13 +289,13 @@ HWTEST_F(HuksSeedDeriverTest, Derive_004, TestSize.Level2)
     g_calls.finishResult = HKS_ERROR_CRYPTO_ENGINE_ERROR;
     HeSeed seed;
     seed.bytes.fill(0x99);
-    EXPECT_EQ(HuksSeedDeriver().Derive({20010001, 100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
+    EXPECT_EQ(HuksSeedDeriver().Derive({100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
     EXPECT_EQ(seed.bytes.front(), 0x99);
     EXPECT_EQ(g_calls.aborts, 1U);
     EXPECT_EQ(g_calls.stages, (std::vector<std::string>{"Init", "Update", "Finish", "Abort"}));
     g_calls.finishResult = HKS_SUCCESS;
     g_calls.outputSize = 31;
-    EXPECT_EQ(HuksSeedDeriver().Derive({20010001, 100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
+    EXPECT_EQ(HuksSeedDeriver().Derive({100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
     EXPECT_EQ(seed.bytes.front(), 0x99);
     EXPECT_EQ(g_calls.finishes, 2U);
     EXPECT_EQ(g_calls.aborts, 1U);
@@ -310,12 +310,12 @@ HWTEST_F(HuksSeedDeriverTest, Derive_005, TestSize.Level2)
     const HuksSeedDeriver deriver;
     HeSeed seed;
     auto salt = Salt();
-    ASSERT_EQ(deriver.Derive({20010001, 100}, salt, seed), PRIVACY_PROTOCOL_SUCCESS);
+    ASSERT_EQ(deriver.Derive({100}, salt, seed), PRIVACY_PROTOCOL_SUCCESS);
     const auto alias = g_calls.alias;
     EXPECT_EQ(alias, "asset.privacy.derive.root.v1");
     EXPECT_EQ(g_calls.userId, 100);
     salt.front() ^= 1;
-    ASSERT_EQ(deriver.Derive({40010001, 200}, salt, seed), PRIVACY_PROTOCOL_SUCCESS);
+    ASSERT_EQ(deriver.Derive({200}, salt, seed), PRIVACY_PROTOCOL_SUCCESS);
     EXPECT_EQ(g_calls.alias, alias);
     EXPECT_EQ(g_calls.userId, 200);
     EXPECT_EQ(g_calls.salt, std::vector<uint8_t>(salt.begin(), salt.end()));
@@ -335,7 +335,7 @@ HWTEST_F(HuksSeedDeriverTest, InvalidCeUserId, TestSize.Level2)
     EXPECT_EQ(deriver.PrepareRootKey(userId, RootKeyPolicy::CREATE_IF_MISSING), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     HeSeed seed;
     seed.bytes.fill(0x99);
-    EXPECT_EQ(deriver.Derive({1000, userId}, Salt(), seed), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
+    EXPECT_EQ(deriver.Derive({userId}, Salt(), seed), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     EXPECT_EQ(seed.bytes.front(), 0x99);
     EXPECT_EQ(g_calls.exists, 0U);
     EXPECT_EQ(g_calls.generates, 0U);
@@ -364,7 +364,7 @@ HWTEST_F(HuksSeedDeriverTest, AbortFailurePreservesSeed, TestSize.Level2)
         HeSeed seed;
         seed.bytes.fill(0x99);
         const auto original = seed.bytes;
-        EXPECT_EQ(deriver.Derive({20010001, 100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
+        EXPECT_EQ(deriver.Derive({100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
         EXPECT_EQ(seed.bytes, original);
         EXPECT_EQ(g_calls.aborts, 1U);
         EXPECT_EQ(g_calls.stages, stages);
@@ -399,7 +399,7 @@ HWTEST_F(HuksSeedDeriverTest, ParamFailuresStopBeforeHuksOperations, TestSize.Le
         HeSeed seed;
         seed.bytes.fill(0x99);
         const auto original = seed.bytes;
-        EXPECT_EQ(deriver.Derive({20010001, 100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
+        EXPECT_EQ(deriver.Derive({100}, Salt(), seed), PRIVACY_PROTOCOL_CRYPTO_ERROR);
         EXPECT_EQ(seed.bytes, original);
         EXPECT_EQ(g_calls.inits, 0U);
         EXPECT_EQ(g_paramFault.failure, ParamFailure::NONE);

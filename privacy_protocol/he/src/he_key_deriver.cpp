@@ -24,11 +24,6 @@
 
 namespace OHOS::Security::PrivacyComputation::internal {
 namespace {
-constexpr size_t IDENTITY_FIELD_BYTES = sizeof(uint32_t);
-constexpr size_t USER_ID_OFFSET = IDENTITY_FIELD_BYTES;
-constexpr size_t FIXED_SALT_BYTES = 32;
-constexpr size_t FIXED_SALT_OFFSET = USER_ID_OFFSET + IDENTITY_FIELD_BYTES;
-constexpr size_t IDENTITY_MATERIAL_BYTES = FIXED_SALT_OFFSET + FIXED_SALT_BYTES;
 std::mutex g_seedMutex;
 std::shared_ptr<const IHeSeedDeriver> g_seedDeriver;
 } // namespace
@@ -47,20 +42,11 @@ HeSeed::~HeSeed()
 int32_t HeKeyDeriver::DeriveKey(const CallerIdentity &identity, HeSeed &seed) const noexcept
 {
     LOGI("seed identity derivation begin");
-    std::array<uint8_t, IDENTITY_MATERIAL_BYTES> material{};
-    for (size_t i = 0; i < IDENTITY_FIELD_BYTES; ++i) {
-        material[i] = static_cast<uint8_t>(identity.uid >> ((IDENTITY_FIELD_BYTES - 1 - i) * kBitsPerByte));
-        material[USER_ID_OFFSET + i] =
-            static_cast<uint8_t>(identity.userId >> ((IDENTITY_FIELD_BYTES - 1 - i) * kBitsPerByte));
-    }
-    for (size_t i = 0; i < FIXED_SALT_BYTES; ++i) {
-        material[FIXED_SALT_OFFSET + i] = static_cast<uint8_t>(i);
-    }
     std::array<uint8_t, kIdentityHashSize> digest{};
     uint32_t digestSize = 0;
     const auto digestRet =
-        EVP_Digest(material.data(), material.size(), digest.data(), &digestSize, EVP_sha256(), nullptr);
-    OPENSSL_cleanse(material.data(), material.size());
+        EVP_Digest(identity.keyMaterial.data(), identity.keyMaterial.size(), digest.data(), &digestSize,
+                   EVP_sha256(), nullptr);
     if (digestRet != 1 || digestSize != digest.size()) {
         OPENSSL_cleanse(digest.data(), digest.size());
         LOGE("seed identity digest failed");

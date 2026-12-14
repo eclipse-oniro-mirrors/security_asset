@@ -18,7 +18,6 @@ use asset_ipc::privacy::*;
 use asset_ipc::{IpcCode, IPC_SUCCESS};
 use asset_log::{loge, logi};
 use ipc::{parcel::MsgParcel, IpcResult, IpcStatusCode, Skeleton};
-use std::convert::TryFrom;
 
 extern "C" {
     fn AssetGenPrivacyTarget(uid: u32, input: *const PrivacyTargetRequest, output: *mut PrivacyBuffer) -> i32;

@@ -15,7 +15,6 @@
 
 #ifndef PRIVACY_COMPUTATION_PRIVACY_CLIENT_H
 #define PRIVACY_COMPUTATION_PRIVACY_CLIENT_H
-#include "privacy_limits.h"
 #include "privacy_protocol.h"
 namespace OHOS::Security::PrivacyComputation {
 int32_t GenPrivacyTargetRemote(const TargetInput &input, const PrivacyProtocol &protocol, Bytes &output);

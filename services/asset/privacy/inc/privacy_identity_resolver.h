@@ -13,12 +13,22 @@
  * limitations under the License.
  */
 
-#include "he_seed_deriver.h"
-#include <openssl/crypto.h>
+#ifndef ASSET_PRIVACY_IDENTITY_RESOLVER_H
+#define ASSET_PRIVACY_IDENTITY_RESOLVER_H
+
+#include "privacy_protocol_types.h"
+#include <string>
 
 namespace OHOS::Security::PrivacyComputation {
-HeSeed::~HeSeed()
-{
-    OPENSSL_cleanse(bytes.data(), bytes.size());
-}
+struct ApplicationIdentity {
+    std::string appIdentifier;
+    std::string appId;
+    int32_t appIndex{0};
+};
+
+// Selection and encoding belong to the service; protocol code only consumes opaque material.
+int32_t BuildIdentityMaterial(const ApplicationIdentity &application, uint32_t userId, Bytes &material);
+// Queries trusted system services. Only a successfully queried empty identifier permits fallback.
+int32_t PrepareIdentity(uint32_t uid, CallerIdentity &identity);
 } // namespace OHOS::Security::PrivacyComputation
+#endif // ASSET_PRIVACY_IDENTITY_RESOLVER_H

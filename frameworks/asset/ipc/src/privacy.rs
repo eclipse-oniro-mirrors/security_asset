@@ -16,7 +16,6 @@
 //! Single-target generation and single-ciphertext decryption over ordinary Asset IPC.
 use crate::{ipc_err_handle, macros_lib, ErrCode, MsgParcel, Result};
 
-use std::convert::TryFrom;
 
 /// Capacity of the caller-owned buffer for one encrypted target reply.
 pub const MAX_TARGET_RESULT_BYTES: usize = 192 * 1024;

@@ -181,7 +181,7 @@ int32_t SoftHeEngine::Encrypt(const Slots &slots, const ProtocolParams &params, 
     (void)params;
     (void)seed;
     (void)output;
-    LOGE("Privacy HE Encrypt is unavailable in this product");
+    LOGW("Privacy HE Encrypt is unavailable in this product");
     return PRIVACY_PROTOCOL_BACKEND_UNAVAILABLE;
 }
 
@@ -192,7 +192,7 @@ int32_t SoftHeEngine::Decrypt(const Bytes &ciphertext, const ProtocolParams &par
     (void)params;
     (void)seed;
     (void)output;
-    LOGE("Privacy HE Decrypt is unavailable in this product");
+    LOGW("Privacy HE Decrypt is unavailable in this product");
     return PRIVACY_PROTOCOL_BACKEND_UNAVAILABLE;
 }
 
@@ -201,7 +201,7 @@ int32_t SoftHeEngine::CreateEvaluation(const Bytes &ciphertext,
 {
     (void)ciphertext;
     (void)evaluation;
-    LOGE("Privacy HE CreateEvaluation is unavailable in this product");
+    LOGW("Privacy HE CreateEvaluation is unavailable in this product");
     return PRIVACY_PROTOCOL_BACKEND_UNAVAILABLE;
 }
 

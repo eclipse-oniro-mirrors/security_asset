@@ -15,7 +15,7 @@
 
 #include "he_key_deriver.h"
 #include "huks_seed_deriver.h"
-#include "os_account_manager.h"
+#include "privacy_identity_resolver.h"
 #include "privacy_limits.h"
 #include "privacy_request.h"
 #include "protocol_mapper.h"
@@ -24,9 +24,7 @@
 #include "securec.h"
 #include "sensitive_data_guard.h"
 #include <memory>
-#include <limits>
 #include <new>
-#include <utility>
 
 namespace OHOS::Security::PrivacyComputation {
 namespace {
@@ -47,21 +45,6 @@ int32_t PrepareRootKey(uint32_t userId, RootKeyPolicy policy)
         return PRIVACY_PROTOCOL_INTERNAL_ERROR;
     }
     return deriver->PrepareRootKey(userId, policy);
-}
-int32_t PrepareIdentity(uint32_t uid, CallerIdentity &identity)
-{
-    if (uid > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
-        LOGE("Privacy caller UID exceeds OSAccount integer range");
-        return PRIVACY_PROTOCOL_INVALID_ARGUMENT;
-    }
-    int32_t userId = -1;
-    if (AccountSA::OsAccountManager::GetOsAccountLocalIdFromUid(static_cast<int32_t>(uid), userId) != 0 || userId < 0) {
-        LOGE("Failed to resolve privacy caller OS account");
-        return PRIVACY_PROTOCOL_INTERNAL_ERROR;
-    }
-    identity = {uid, static_cast<uint32_t>(userId)};
-    LOGI("SA caller identity resolved, uid=%{private}u, userId=%{private}u", identity.uid, identity.userId);
-    return PRIVACY_PROTOCOL_SUCCESS;
 }
 bool CopyBlob(const PrivacyBlob &input, Bytes &output)
 {

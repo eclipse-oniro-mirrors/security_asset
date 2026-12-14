@@ -14,6 +14,7 @@
  */
 
 #include "privacy_client.h"
+#include "privacy_limits.h"
 #include "privacy_client_ffi.h"
 
 #include <algorithm>
