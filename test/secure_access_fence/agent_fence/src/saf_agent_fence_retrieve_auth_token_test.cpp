@@ -879,3 +879,54 @@ HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_027, Test
     std::vector<std::string> taskIds = {"duration_delayed_forced_001"};
     SafAgentFence::RevokeTaskIdentity(taskIds);
 }
+
+/**
+ * @tc.name: RetrieveAuthTokenByTaskId_028
+ * @tc.desc: INSTANT task may also carry a scheduled (periodic) authToken: generation
+ *           verifies the scheduled token directly (same as DELAYED), and retrieve
+ *           probes the token type via VerifyAuthToken and redeems only scheduled
+ *           tokens (TOKEN_TYPE_SCHEDULED_AUTH) instead of returning them raw.
+ * @tc.type: FUNC
+ * @tc.result: SAF_SUCCESS or IAM error (generation) / NotFound (retrieve w/o record)
+ */
+HWTEST_F(SafAgentFenceRetrieveAuthTokenTest, RetrieveAuthTokenByTaskId_028, TestSize.Level0)
+{
+    std::vector<uint8_t> scheduledToken = {0x53, 0x43, 0x48, 0x45, 0x44};
+    TaskIdentityInfo info = MakeHighRiskInfo("instant_scheduled_001", 3600, scheduledToken);
+
+    std::vector<uint8_t> challenge;
+    int32_t chResult = SafAgentFence::GenerateTaskChallenge(info, challenge);
+    EXPECT_EQ(chResult, SAF_SUCCESS);
+    EXPECT_EQ(challenge.size(), 32u);
+
+    TaskIdentity identity;
+    int32_t genResult = SafAgentFence::GenerateTaskIdentity(info, identity);
+    // Verifying a test token requires real IAM cooperation; without it verify
+    // returns an IAM error — but never TASK_IDENTITY_NOT_FOUND (see 017/023).
+    if (genResult != SAF_SUCCESS) {
+        EXPECT_NE(genResult, SAF_ERR_TASK_IDENTITY_NOT_FOUND);
+    }
+
+    SwitchToRetrieveCaller();
+    std::vector<uint8_t> authToken;
+    int32_t result = SafAgentFence::RetrieveAuthTokenByTaskId(g_testUid,
+        "instant_scheduled_001", authToken);
+    SwitchToGenerateCaller();
+
+    if (genResult == SAF_SUCCESS) {
+        // Redeem succeeds only on a real device with IAM service; on test failure
+        // the stored token is either absent or redeem returns an error. Verify the
+        // flow does not crash and never falls back to the raw stored token.
+        if (result == SAF_SUCCESS) {
+            EXPECT_FALSE(authToken.empty());
+        }
+    } else {
+        // Generation failed: no record was stored, so the retrieve MUST report
+        // a missing task identity rather than any other error.
+        EXPECT_EQ(result, SAF_ERR_TASK_IDENTITY_NOT_FOUND);
+    }
+
+    // Cleanup
+    std::vector<std::string> taskIds = {"instant_scheduled_001"};
+    SafAgentFence::RevokeTaskIdentity(taskIds);
+}

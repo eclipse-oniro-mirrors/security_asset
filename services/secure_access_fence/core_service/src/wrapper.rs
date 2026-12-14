@@ -77,6 +77,8 @@ pub mod ffi {
         pub result_code: i32,
         pub challenge: Vec<u8>,
         pub auth_trust_level: u32,
+        /// IAM auth token type (3 = scheduled auth token, see TOKEN_TYPE_SCHEDULED_AUTH).
+        pub token_type: i32,
     }
 
     /// IAM scheduled auth token redemption result.

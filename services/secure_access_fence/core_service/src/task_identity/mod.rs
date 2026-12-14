@@ -36,7 +36,7 @@ use crate::ticket_operation::{
 use constants::{
     CHALLENGE_SIZE, COMBINED_CHALLENGE_SIZE, MS_PER_SEC, MAX_TASK_ATTRIBUTES_SIZE,
     INITIAL_WAKE_UP_FILE_PREFIX, INITIAL_WAKE_UP_FILENAME_DOMAIN, NO_LIMIT_ALLOWABLE_DURATION,
-    DEFAULT_ALLOWABLE_DURATION, IAM_INFINITE_DURATION_MS,
+    DEFAULT_ALLOWABLE_DURATION, IAM_INFINITE_DURATION_MS, TOKEN_TYPE_SCHEDULED_AUTH,
 };
 use store::{global_task_identity_store, TaskIdentityRecord};
 use validator::is_valid_allowable_duration;
@@ -82,6 +82,10 @@ fn iam_verify_auth_token(auth_token: &[u8], allowable_duration_ms: i32) -> Resul
 /// Redeems a scheduled auth token into a short-lived real-time auth token via IAM.
 /// A fresh random challenge is generated internally and bound to the redeemed token.
 /// Returns (redeem_challenge, real_time_token); retrieval only needs the token.
+/// Only scheduled tokens (IAM token type TOKEN_TYPE_SCHEDULED_AUTH) are redeemed;
+/// IAM allows repeated redemption inside its single 10-minute redemption window, so
+/// no redeemed-token cache is kept (multiple tasks sharing one scheduled token, and
+/// repeated retrieves, each redeem independently).
 fn redeem_scheduled_auth_token(schedule_token: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
     let mut challenge = vec![0u8; CHALLENGE_SIZE as usize];
     generate_random_bytes(&mut challenge, CHALLENGE_SIZE)?;
@@ -97,6 +101,23 @@ fn redeem_scheduled_auth_token(schedule_token: &[u8]) -> Result<(Vec<u8>, Vec<u8
             "IAM RedeemScheduledAuthToken returned empty token");
     }
     Ok((challenge, result.token))
+}
+
+/// Probes the IAM auth token type of a stored token.
+/// Uses IAM INFINITE_DURATION so retrieval only checks token integrity/expiry, not the
+/// caller's token-age policy (the consumer verifies the returned token on its own terms).
+/// Returns the IAM token type; TOKEN_TYPE_SCHEDULED_AUTH means the token must be
+/// redeemed into a real-time token, any other type is returned to the caller as-is.
+fn probe_auth_token_type(auth_token: &[u8]) -> Result<i32> {
+    let token_vec: Vec<u8> = auth_token.to_vec();
+    let result = crate::wrapper::ffi::VerifyAuthToken(&token_vec, IAM_INFINITE_DURATION_MS);
+    if result.result_code != 0 {
+        return macros_lib::log_throw_error!(ErrCode::GeneralError,
+            "IAM VerifyAuthToken (token type probe) failed, result_code={}", result.result_code);
+    }
+    logi!("[task_identity] probe authTokenType={} (scheduled={})",
+        result.token_type, result.token_type == TOKEN_TYPE_SCHEDULED_AUTH);
+    Ok(result.token_type)
 }
 
 /// Computes absolute expiration time (epoch seconds).
@@ -164,10 +185,10 @@ pub fn generate_task_challenge(
 }
 
 /// Verifies IAM authToken and returns ATL.
-/// DELAYED tasks: verify the scheduled token.
-/// INSTANT tasks: verify the authToken directly.
-/// Both path compare the IAM-returned challenge with the pending challenge stored by generateTaskChallenge
-/// (consumed on read), falling back to the reusable initial-wakeup challenge.
+/// Both INSTANT and DELAYED tasks may carry a scheduled (periodic) auth token;
+/// either way the stored token is verified directly via IAM (no redeem here).
+/// Both paths compare the IAM-returned challenge with the pending challenge stored by
+/// generateTaskChallenge (consumed on read), falling back to the reusable initial-wakeup challenge.
 fn verify_iam_and_get_challenge(
     os_account_id: i32,
     caller: u32,
@@ -466,9 +487,15 @@ fn extract_auth_token(task_attributes: &str) -> Result<Vec<u8>> {
 }
 
 /// Retrieves authToken by uid + taskId via the shared verification spine.
-/// INSTANT tasks: returns the stored normal authToken directly.
-/// DELAYED tasks: the stored token is a scheduled auth token, redeemed into
-/// a short-lived real-time auth token via IAM before being returned.
+/// DFX-friendly dispatch: probe the stored token via IAM `VerifyAuthToken` and dispatch
+/// on the returned token type instead of `executeType`:
+/// - scheduled (periodic) token (`TOKEN_TYPE_SCHEDULED_AUTH`): redeem it into a
+///   short-lived real-time token and return that;
+/// - any other token type: return the stored token as-is.
+/// Low-risk tasks (no authToken) return an empty token.
+/// IAM allows repeated redemption inside its single 10-minute redemption window, so no
+/// redeemed-token cache is kept here (multiple tasks sharing one scheduled token, and
+/// repeated retrieves, each redeem independently).
 pub fn retrieve_auth_token_by_task_id(
     os_account_id: i32,
     caller: u32,
@@ -479,7 +506,7 @@ pub fn retrieve_auth_token_by_task_id(
     if stored_token.is_empty() {
         return Ok(Vec::new());
     }
-    if record.execute_type == ExecuteType::Delayed {
+    if probe_auth_token_type(&stored_token)? == TOKEN_TYPE_SCHEDULED_AUTH {
         redeem_scheduled_auth_token(&stored_token).map(|(_, real_time_token)| real_time_token)
     } else {
         Ok(stored_token)
