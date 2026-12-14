@@ -38,7 +38,7 @@
   终裁去除（与 dlopen 同效用，dlopen 调用更保险）。
 
   卸载线 + 重装回迁线（A 独有，B 不覆盖）：
-  keepData/IS_PERSISTENT 卸载 → 第一时间全库同 key 升级 appIdentifier-AAD（过渡态）
+  keepData/IS_PERSISTENT 卸载 → 第一时间血统过滤（事件 appId + oldAppIds）同 key 升级 appIdentifier-AAD（过渡态）
   重装回迁（过渡态 → 新 APPID-AAD）双触发：
     ① PACKAGE_ADDED 安装事件（R-13，装上即迁）
     ② Database::build 自愈（R-6/R-7，首次访问兜底）
@@ -51,7 +51,7 @@
 | REMOVED | ~~PACKAGE_CHANGED 事件订阅~~（运行时订阅 + sa_profile 按需拉起） | B | **终裁去除**（与 dlopen 同效用，dlopen 调用更保险；已进仓的事件链需移除） |
 | ADDED | 四接口 NotFound probe + 透明重试（存量兜底） | B | **B 为准** |
 | ADDED | 统一迁移核心（unwrap_data / update_row_in_db / 去重 / 并发防重） | B | **B 为准** |
-| ADDED | 卸载时 appIdentifier-AAD 升级（第一时间全库，同 key） | A | A 独有，保留 |
+| ADDED | 卸载时 appIdentifier-AAD 升级（第一时间血统过滤，同 key） | A | A 独有，保留 |
 | ADDED | PACKAGE_ADDED 安装事件触发回迁（过渡态 → 新 APPID-AAD，R-13） | A | A 独有，新增 |
 | ADDED | 重装自愈回迁（Database::build 检测过渡态） | A | A 独有，保留（WrapData 参数对齐 B） |
 | ADDED | schema V5：owner 表新增可空 `appIdentifier` 列 | A | A 独有，保留 |
@@ -89,9 +89,9 @@
 | AC-2.2 | 迁移成功 → 当前 calling_info 重试一次；迁移失败但 owner 匹配 → 旧 owner fallback 重试一次；probe 无命中 → 返回原错误 | B |
 | AC-2.3 | post_query 查证不可能返回 NotFound，不接入；batch_* 本期不接入 | B |
 
-### US-3: 卸载事件第一时间全库升级为过渡态（A 独有，2026-12-09 语义统一）
+### US-3: 卸载事件第一时间血统过滤升级为过渡态（A 独有，2026-12-15 语义修订）
 
-AC：WHEN 卸载事件到达（keepData 与否）THEN **入口处第一时间**对 `Hap_{bundle}_{index}` DE+CE 全库行（含历史 owner 行，每行用自身 owner 的 key）同 key 升级 appIdentifier-AAD 并设标记；其余卸载流程（keepData 保留/基线删除/打点）不变；失败 best-effort 不阻断。
+AC：WHEN 卸载事件到达（keepData 与否）THEN **入口处第一时间**对 `Hap_{bundle}_{index}` DE+CE 中 owner 属于身份血统（事件 appId + 事件 oldAppIds）的行（每行用自身 owner 的 key）同 key 升级 appIdentifier-AAD 并设标记，血统外行不动；其余卸载流程（keepData 保留/基线删除/打点）不变；失败 best-effort 不阻断。
 
 ### US-4: 重装回迁（A 独有，双触发：安装事件 + build 自愈）
 
@@ -120,7 +120,7 @@ AC 同 A 原 AC-4.1~4.3。
 | R-2 | 行为 | ~~PACKAGE_CHANGED 事件~~ | **终裁去除**（与 dlopen 同效用）：已进仓的事件链（on_package_changed_ffi / EventCallback 注册 / start_event.rs PACKAGE_CHANGED / C++ 订阅侧 / sa_profile 触发项）需移除 | ~~B~~（去除） |
 | R-3 | 行为 | 接口 NotFound | 去 owner probe → oldAppIds 命中行升级 → 五接口统一重试语义 | B |
 | R-4 | 行为 | oldAppIds 获取 | **两个等价来源**：①dlopen 入口——BMS 直传候选列表（**提供时直接用于行过滤，免 `match_old_app_ids` 的 BMS IPC**，2026-12-09 优化）；②probe 入口——BMS `GetBundleInfoV9`（`match_old_app_ids`，已测试）。迁移/清理判定必须命中 oldAppIds | **B 为准**（来源并存） |
-| R-5 | 行为 | 卸载事件（PACKAGE_REMOVED，keepData 与非 keepData 均含） | **第一时间对全库升级**：`Hap_{bundle}_{index}` DE+CE 的**全部行**（含历史 owner 的行，每行用自身 owner 的 key 同 key 换 AAD）升级为 appIdentifier-AAD 并设过渡态标记（`build_appid_aad` 显式构造、已标记行幂等跳过）；**DE/CE 逐库升级锁**（R-14）；其余卸载流程不变（keepData 保留 / 基线删除照常）；群组库不涉及。实现于 `appid_migration.rs` 模块 | A |
+| R-5 | 行为 | 卸载事件（PACKAGE_REMOVED，keepData 与非 keepData 均含） | **第一时间血统过滤升级**：`Hap_{bundle}_{index}` DE+CE 中 **owner 属于身份血统（事件 appId + 事件 oldAppIds）的行**（每行用自身 owner 的 key 同 key 换 AAD）升级为 appIdentifier-AAD 并设过渡态标记（`build_appid_aad` 显式构造、已标记行幂等跳过；血统外行不动，2026-12-15 语义演进）；**DE/CE 逐库升级锁**（R-14）；其余卸载流程不变（keepData 保留 / 基线删除照常）；群组库不涉及。实现于 `appid_migration.rs` 模块 | A |
 | R-6 | 行为 | Database::build 且有过渡态条目 | COUNT > 0 才回迁；回迁复用 B 的 `prepare_keys` **密钥对缓存**（(owner, 属性组) 键控）与 `migrate_row` **原子冲突语义**（R-14）；成败均不阻断；无升级锁（与 wrap 时序不相交、与 R-13 同向双迁等价幂等、与 B 核心行集不相交——良性） | A |
 | R-7 | 行为 | 任何失败 | 单行失败记日志继续、保留原行、打点；不自动重试（下次触发自然重试）；按行事务无半写 | 共有（**以 B 实测语义为准**） |
 | R-8 | 行为 | 迁移中遇同 (alias, owner_type) 或软删除 | 删老留新；软删除不复活（US-5 全规则，B 已测试） | **B 为准** |
@@ -186,7 +186,7 @@ AC 同 A 原 AC-4.1~4.3。
 | R-2 PACKAGE_CHANGED 订阅 | ✅ 事件链已按终裁移除（on_package_changed_ffi 链清零） |
 | R-3 NotFound probe + 重试 | ✅ B 已测试进仓 |
 | R-4 oldAppIds 来源 | ✅ GetBundleInfoV9（probe）+ dl 候选列表直传（省一次 BMS IPC） |
-| R-5 卸载升级 | ✅ 已恢复并语义演进（入口第一时间全库，每行自身 owner key）→ `appid_migration.rs` 模块 |
+| R-5 卸载升级 | ✅ 已恢复并语义演进（入口第一时间血统过滤，每行自身 owner key）→ `appid_migration.rs` 模块 |
 | R-6 自愈 | ✅ MIGRATION_FN 注册 + B `prepare_keys` 缓存 + `migrate_row` 冲突语义 |
 | R-7 失败语义 | ✅（语义与 B 一致） |
 | R-8 去重/软删除 | ✅ B 核心已测试 + 过渡态回迁路径同规则（`migrate_row`） |

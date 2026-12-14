@@ -21,7 +21,7 @@
 //!    the transitional rows are migrated back to the normal AAD under the
 //!    current APPID.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 use asset_common::{get_bundle_app_id, CallingInfo, OwnerType};
 use asset_crypto_manager::{db_key_operator::get_db_key, secret_key::SecretKey};
 use asset_db_operator::database::Database;
@@ -64,6 +64,7 @@ fn wrap_one_row_with_app_identifier(
     let secret = data.get_bytes_attr(&column::SECRET)?.to_vec();
     // Uninstall path: same key, only the AAD changes (spec R-3).
     let secret_key = asset_db_operator::common::build_secret_key(&row_calling, data)?;
+    let _ = asset_crypto_manager::db_key_operator::generate_secret_key_if_needed(&secret_key);
     let mut params = ExtDbMap::new();
     params.insert(PARAM_NAME_DECRYPT_KEY_ALIAS, Value::Bytes(secret_key.alias().to_vec()));
     params.insert(PARAM_NAME_ENCRYPT_KEY_ALIAS, Value::Bytes(secret_key.alias().to_vec()));
@@ -95,15 +96,10 @@ fn wrap_one_row_with_app_identifier(
 fn overlay_rows_with_app_identifier(
     db: &mut Database,
     user_id: i32,
-    app_id: &str,
+    app_ids: &HashSet<String>,
     app_index: i32,
     app_identifier: &str,
 ) {
-    // Only wrap rows of the current owner or BMS-confirmed oldAppIds:
-    // unrelated owners (different signing lineage) must not get this
-    // bundle's appIdentifier marker (they would be incorrectly migrated
-    // on reinstall).
-    let current_owner = format!("{}_{}", app_id, app_index);
     let rows = match db.query_datas(&vec![], &DbMap::new(), None, false) {
         Ok(rows) => rows,
         Err(e) => {
@@ -114,15 +110,18 @@ fn overlay_rows_with_app_identifier(
     if rows.is_empty() {
         return;
     }
-    // Filter: only wrap rows of the current owner. BMS is unavailable during
-    // the uninstall event (the bundle is already removed), so oldAppIds
-    // cannot be queried — the historical-owner rows are left untouched and
-    // handled by the B-core probe path if needed.
+    // Wrap rows whose appId is in the identity lineage set (event appId +
+    // oldAppIds passed by the caller): rows of other owners are left
+    // untouched (strict lineage filtering).
     let total = rows.len();
+    let suffix = format!("_{}", app_index);
     let eligible: Vec<DbMap> = rows.into_iter()
         .filter(|row| {
             row.get_bytes_attr(&column::OWNER)
-                .map(|owner| String::from_utf8_lossy(owner) == current_owner.as_str())
+                .map(|owner| {
+                    String::from_utf8_lossy(owner).strip_suffix(&suffix)
+                        .map_or(false, |id| app_ids.contains(id))
+                })
                 .unwrap_or(false)
         })
         .collect();
@@ -153,7 +152,7 @@ fn overlay_rows_with_app_identifier(
 pub(crate) fn wrap_db_rows_with_app_identifier(
     user_id: i32,
     bundle_name: &str,
-    app_id: &str,
+    app_ids: &HashSet<String>,
     app_index: i32,
     app_identifier: &str,
 ) {
@@ -161,6 +160,10 @@ pub(crate) fn wrap_db_rows_with_app_identifier(
         logw!("Wrap APPID: appIdentifier is empty, skip the AAD overlay.");
         return;
     }
+    // The caller passes the identity lineage (event appId + oldAppIds) in
+    // app_ids: only rows of these owners are wrapped (dlopen-migrated rows
+    // carry the current appId, which the event carries too).
+    logi!("Wrap APPID: filter appIds count={}.", app_ids.len());
     let db_name = format!("Hap_{}_{}", bundle_name, app_index);
     // DE database.
     match open_db_if_exist(user_id, &db_name, None) {
@@ -168,7 +171,7 @@ pub(crate) fn wrap_db_rows_with_app_identifier(
             // Serialize with the other migration paths on this database.
             let lock = get_db_upgrade_lock(user_id, &db_name);
             let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-            overlay_rows_with_app_identifier(&mut db, user_id, app_id, app_index, app_identifier);
+            overlay_rows_with_app_identifier(&mut db, user_id, app_ids, app_index, app_identifier);
         },
         Ok(None) => (),
         Err(e) => loge!("[FATAL]Wrap APPID: open DE db failed, code:{}, msg:{}", e.code as u32, e.msg),
@@ -185,7 +188,7 @@ pub(crate) fn wrap_db_rows_with_app_identifier(
                 Ok(Some(mut db)) => {
                     let lock = get_db_upgrade_lock(user_id, &ce_db_name);
                     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-                    overlay_rows_with_app_identifier(&mut db, user_id, app_id, app_index, app_identifier);
+                    overlay_rows_with_app_identifier(&mut db, user_id, app_ids, app_index, app_identifier);
                 },
                 Ok(None) => (),
                 Err(e) => loge!("[FATAL]Wrap APPID: open CE db failed, code:{}, msg:{}", e.code as u32, e.msg),
@@ -320,7 +323,6 @@ fn persist_migrated_row(
     update_data.insert(column::SECRET, Value::Bytes(cipher.to_vec()));
     update_data.insert(column::OWNER, Value::Bytes(calling_info.owner_info().to_vec()));
     update_data.insert(column::APP_IDENTIFIER, Value::Bytes(Vec::new()));
-    // Owner unchanged: update in place (the unique check would match self).
     let owner_changed = row.get_bytes_attr(&column::OWNER)
         .map_or(false, |owner| owner.as_slice() != calling_info.owner_info().as_slice());
     if !owner_changed {
@@ -332,10 +334,6 @@ fn persist_migrated_row(
         }
         return Ok(());
     }
-    // The owner changed: the db layer does the uniqueness check + update/delete
-    // atomically within one transaction — when the (new owner, owner type,
-    // alias) key is already occupied, this transitional row is deleted and the
-    // new owner's data is kept.
     let mut unique_check = DbMap::new();
     unique_check.insert(column::OWNER, Value::Bytes(calling_info.owner_info().to_vec()));
     unique_check.insert(column::OWNER_TYPE, Value::Number(calling_info.owner_type()));
@@ -464,7 +462,6 @@ fn migrate_transitional_rows_in_db(
     app_identifier: &str,
     report: &mut TransitionalKeyReport,
 ) {
-    // The equality condition selects only the matching rows (spec R-13).
     let mut condition = DbMap::new();
     condition.insert(column::APP_IDENTIFIER, Value::Bytes(app_identifier.as_bytes().to_vec()));
     let rows = match db.query_datas(&vec![], &condition, None, false) {
@@ -478,12 +475,10 @@ fn migrate_transitional_rows_in_db(
         return;
     }
     logi!("Migrate APPID: {} transitional rows to migrate.", rows.len());
-    // Key pairs cached per (owner, attributes).
     let mut key_cache = KeyPairCache::default();
     let (mut succeeded, mut failed) = (0u32, 0u32);
     for row in rows {
-        // Track the old key only when the owner changed (spec OD-3).
-        let owner_changed = row
+            let owner_changed = row
             .get_bytes_attr(&column::OWNER)
             .map_or(false, |owner| owner.as_slice() != calling_info.owner_info().as_slice());
         let (_, old_secret_key, new_secret_key) =
