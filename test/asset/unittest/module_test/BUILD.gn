@@ -45,6 +45,8 @@ ohos_unittest("asset_dependency_test") {
     "../../../../services/asset/os_dependency/inc",
     "../../../../services/asset/os_dependency/src",
     "../../../../services/asset/crypto_manager/src",
+    "../../../../frameworks/asset/os_dependency/openssl/inc",
+    "../../../../frameworks/asset/os_dependency/openssl/src",
     "../common/inc",
   ]
   sources = []
@@ -61,6 +63,7 @@ ohos_unittest("asset_dependency_test") {
     "src/asset_permission_change.cpp",
     "src/asset_mem_wrapper_test.cpp",
     "src/asset_system_api_without_permission_test.cpp",
+    "src/openssl_wrapper_test.cpp",
   ]
   if (not_emulator) {
     sources += [ "src/asset_system_batch_api_test.cpp" ]
@@ -79,6 +82,7 @@ ohos_unittest("asset_dependency_test") {
     "access_token:libnativetoken_shared",
     "access_token:libtokensetproc_shared",
     "access_token:libtokenid_sdk",
+    "bounds_checking_function:libsec_shared",
     "bundle_framework:appexecfwk_base",
     "bundle_framework:appexecfwk_core",
     "c_utils:utils",
@@ -88,6 +92,7 @@ ohos_unittest("asset_dependency_test") {
     "huks:libhukssdk",
     "ipc:ipc_single",
     "os_account:os_account_innerkits",
+    "openssl:libcrypto_shared",
     "samgr:samgr_proxy",
   ]
   branch_protector_ret = "pac_ret"
