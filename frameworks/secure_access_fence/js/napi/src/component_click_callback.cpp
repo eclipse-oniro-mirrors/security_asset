@@ -256,13 +256,17 @@ bool GetJsCallbackArgument(const napi_env env, napi_callback_info info, napi_val
     size_t argc = argcExpected;
     napi_value argv[argcExpected] = { nullptr };
     if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
-        napi_throw(env, NapiCreateError(env, INVALID_PARAMETER, "Failed to get callback info"));
+        LOGE("[FATAL][NAPI]errorCode:%{public}d, errorMessage:%{public}s", static_cast<int32_t>(INVALID_PARAMETER),
+            "Invalid parameter. Failed to get callback info.");
+        napi_throw(env, NapiCreateError(env, INVALID_PARAMETER, "Invalid parameter. Failed to get callback info."));
         return false;
     }
     napi_valuetype valueType = napi_undefined;
     if (argc < argcExpected || napi_typeof(env, argv[0], &valueType) != napi_ok ||
         valueType != napi_function) {
-        napi_throw(env, NapiCreateError(env, INVALID_PARAMETER, "callback is null or undefined"));
+        LOGE("[FATAL][NAPI]errorCode:%{public}d, errorMessage:%{public}s", static_cast<int32_t>(INVALID_PARAMETER),
+            "Invalid parameter. callback is null or undefined.");
+        napi_throw(env, NapiCreateError(env, INVALID_PARAMETER, "Invalid parameter. callback is null or undefined."));
         return false;
     }
     jsCallback = argv[0];
@@ -285,7 +289,9 @@ bool UnregisterPreviousLocked(const napi_env env, uint64_t sessionId)
         LOGW("UnregisterPreviousLocked: previous session not found at service");
     } else if (ret != SAF_SUCCESS) {
         // Keep the previous callback registered and surface the error.
-        LOGE("UnregisterPreviousLocked: unregister previous failed, ret=%{public}d", ret);
+        LOGE("UnregisterPreviousLocked: unregister previous failed, errorCode:%{public}d, "
+            "errorMessage:%{public}s, ret=%{public}d", MapExternalErrCode(ret),
+            GetExternalErrMessage(ret).c_str(), ret);
         napi_throw(env, MapErrCodeToBusinessError(env, ret));
         return false;
     }
@@ -300,7 +306,10 @@ napi_threadsafe_function CreateResultTsfn(const napi_env env, napi_value jsCallb
     napi_value resourceName = nullptr;
     if (napi_create_string_utf8(env, "SAFComponentClickResult", NAPI_AUTO_LENGTH, &resourceName) !=
         napi_ok) {
-        napi_throw(env, NapiCreateError(env, COMMON_INTERNAL_ERROR, "Failed to create resource name"));
+        LOGE("[FATAL][NAPI]errorCode:%{public}d, errorMessage:%{public}s", static_cast<int32_t>(COMMON_INTERNAL_ERROR),
+            "Common internal error. Failed to create resource name.");
+        napi_throw(env, NapiCreateError(env, COMMON_INTERNAL_ERROR,
+            "Common internal error. Failed to create resource name."));
         return nullptr;
     }
     napi_threadsafe_function tsfn = nullptr;
@@ -309,8 +318,11 @@ napi_threadsafe_function CreateResultTsfn(const napi_env env, napi_value jsCallb
     napi_status status = napi_create_threadsafe_function(env, jsCallback, nullptr, resourceName,
         0, 1, nullptr, nullptr, nullptr, CallJs, &tsfn);
     if (status != napi_ok || tsfn == nullptr) {
-        LOGE("CreateResultTsfn: create threadsafe function failed");
-        napi_throw(env, NapiCreateError(env, COMMON_INTERNAL_ERROR, "Failed to create threadsafe function"));
+        LOGE("CreateResultTsfn: create threadsafe function failed, errorCode:%{public}d, errorMessage:%{public}s",
+            static_cast<int32_t>(COMMON_INTERNAL_ERROR),
+            "Common internal error. Failed to create threadsafe function.");
+        napi_throw(env, NapiCreateError(env, COMMON_INTERNAL_ERROR,
+            "Common internal error. Failed to create threadsafe function."));
         return nullptr;
     }
     return tsfn;
@@ -338,13 +350,18 @@ napi_value NapiRegisterControlComponentResultCallback(const napi_env env, napi_c
     GuiCallback stub = sptr<ComponentClickCallbackStub>::MakeSptr();
     if (stub == nullptr) {
         napi_release_threadsafe_function(tsfn, napi_tsfn_abort);
-        napi_throw(env, NapiCreateError(env, COMMON_INTERNAL_ERROR, "Failed to create callback stub"));
+        LOGE("[FATAL][NAPI]errorCode:%{public}d, errorMessage:%{public}s", static_cast<int32_t>(COMMON_INTERNAL_ERROR),
+            "Common internal error. Failed to create callback stub.");
+        napi_throw(env, NapiCreateError(env, COMMON_INTERNAL_ERROR,
+            "Common internal error. Failed to create callback stub."));
         return nullptr;
     }
 
     int32_t ret = SafGuiFence::RegisterComponentClickCallback(sessionId, stub);
     if (ret != SAF_SUCCESS) {
-        LOGE("NapiRegisterControlComponentResultCallback: register failed, ret=%{public}d", ret);
+        LOGE("NapiRegisterControlComponentResultCallback: register failed, errorCode:%{public}d, "
+            "errorMessage:%{public}s, ret=%{public}d", MapExternalErrCode(ret),
+            GetExternalErrMessage(ret).c_str(), ret);
         napi_release_threadsafe_function(tsfn, napi_tsfn_abort);
         napi_throw(env, MapErrCodeToBusinessError(env, ret));
         return nullptr;
@@ -371,7 +388,9 @@ napi_value NapiUnregisterControlComponentResultCallback(const napi_env env, napi
     int32_t ret = SafGuiFence::UnregisterComponentClickCallback(sessionId);
     if (ret != SAF_SUCCESS && ret != SAF_ERR_GUI_SESSION_NOT_FOUND) {
         // Keep the local state so the caller may retry.
-        LOGE("NapiUnregisterControlComponentResultCallback: unregister failed, ret=%{public}d", ret);
+        LOGE("NapiUnregisterControlComponentResultCallback: unregister failed, errorCode:%{public}d, "
+            "errorMessage:%{public}s, ret=%{public}d", MapExternalErrCode(ret),
+            GetExternalErrMessage(ret).c_str(), ret);
         napi_throw(env, MapErrCodeToBusinessError(env, ret));
         return nullptr;
     }
