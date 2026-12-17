@@ -32,7 +32,7 @@ use ylong_json::JsonValue;
 use lazy_static::lazy_static;
 
 use asset_common::{AutoCounter, CallingInfo, ConstAssetBlob, ConstAssetBlobArray, Counter, TaskManager,
-    OwnerType, Group, MutAssetBlob, MutAssetBlobArrayChangeable, ProcessInfo
+    OwnerType, Group, MutAssetBlob, MutAssetBlobArrayChangeable, ProcessInfo, MAX_GROUP_ID_COUNT
 };
 use asset_crypto_manager::{crypto_manager::CryptoManager, db_key_operator::get_db_key};
 use asset_db_operator::{
@@ -46,6 +46,7 @@ use asset_ipc::{SA_ID, deserialize};
 use asset_log::{loge, logi};
 use asset_plugin::asset_plugin::{AssetContext, AssetPlugin};
 
+mod appid_migration;
 mod common_event;
 mod data_size_mod;
 mod operations;
@@ -79,6 +80,7 @@ struct PackageInfo {
     developer_id: Option<String>,
     group_ids: Option<Vec<String>>,
     bundle_name: String,
+    app_identifier: String,
     keepdata: bool,
 }
 
@@ -90,6 +92,7 @@ struct PackageInfoFfi {
     developer_id: ConstAssetBlob,
     group_ids: ConstAssetBlobArray,
     bundle_name: ConstAssetBlob,
+    app_identifier: ConstAssetBlob,
     keepdata: bool,
 }
 
@@ -239,6 +242,7 @@ impl Ability for AssetAbility {
         if let Err(e) = RuntimeBuilder::new_multi_thread().worker_num(1).max_blocking_pool_size(1).build_global() {
             loge!("[WARNING]Ylong new global thread failed! {}", e);
         };
+        appid_migration::register_appid_migration_fn();
         let func_name = macros_lib::hisysevent::function!();
         let start = Instant::now();
         let _trace = TraceScope::trace(func_name);
@@ -378,7 +382,7 @@ extern "C" {
 fn construct_group_calling_infos(user_id: i32, owner: Vec<u8>,uid: u64) -> Vec<CallingInfo> {
     let mut group_id_blobs: Vec<Vec<u8>> = Vec::new();
     let mut group_id_blobs_ptr_record = Vec::new();
-    for _i in 0..512 {
+    for _i in 0..MAX_GROUP_ID_COUNT {
         let mut data_blob = vec![0u8; 128];
         let data_blob_ptr = MutAssetBlob { size: data_blob.len() as u32, data: data_blob.as_mut_ptr() };
         group_id_blobs_ptr_record.push(data_blob_ptr);

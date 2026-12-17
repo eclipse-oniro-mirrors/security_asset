@@ -14,9 +14,7 @@
  */
 
 //! This module implements the old app id data upgrade:
-//! 1. On the PACKAGE_CHANGED common event, upgrade all the data of the old owners
-//!    in the database indexed by the bundle name and the app index.
-//! 2. On the not found error of the add/query/pre_query/remove/update operations,
+//! 1. On the not found error of the add/query/pre_query/remove/update operations,
 //!    probe the database without the owner conditions: once the data of an owner
 //!    belonging to the old app ids of the caller bundle (bms GetBundleInfoV9)
 //!    exists, upgrade all such data in the database to the current caller.
@@ -28,7 +26,7 @@
 
 use std::{collections::{HashMap, HashSet}, sync::{Arc, Mutex}, time::Instant};
 
-use asset_common::{get_bundle_app_id, match_old_app_ids, AutoCounter, CallingInfo, OwnerType};
+use asset_common::{match_old_app_ids, CallingInfo, OwnerType};
 use asset_crypto_manager::crypto::Crypto;
 use asset_crypto_manager::{
     db_key_operator::{generate_secret_key_if_needed, get_db_key, get_db_key_by_asset_map},
@@ -68,7 +66,7 @@ lazy_static::lazy_static! {
 /// the same database serialized). The Arc is returned so the caller holds the
 /// lock in its own scope — the guard borrows the caller's local Arc, not this
 /// function's frame.
-fn get_db_upgrade_lock(user_id: i32, db_name: &str) -> Arc<Mutex<()>> {
+pub(crate) fn get_db_upgrade_lock(user_id: i32, db_name: &str) -> Arc<Mutex<()>> {
     let key = (user_id, db_name.to_string());
     let mut map = DB_UPGRADE_LOCKS.lock().unwrap();
     Arc::clone(map.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
@@ -206,11 +204,11 @@ fn update_row_in_db(db: &mut Database, data: &DbMap, new_cipher: &[u8], new_owne
 /// from the owner info and the row attributes, so the rows of the same owner
 /// with the same attributes share one cached pair and the keys (and the hks
 /// existence check) are prepared only once per owner.
-fn prepare_keys<'a>(
+pub(crate) fn prepare_keys<'a>(
     user_id: i32,
     data: &DbMap,
     new_calling_info: &CallingInfo,
-    key_cache: &'a mut HashMap<(Vec<u8>, u32, u32, bool), (CallingInfo, SecretKey, SecretKey)>,
+    key_cache: &'a mut KeyPairCache,
 ) -> Option<(&'a CallingInfo, &'a SecretKey, &'a SecretKey)> {
     let owner = data.get_bytes_attr(&column::OWNER).ok()?;
     let auth_type = data.get_enum_attr::<AuthType>(&column::AUTH_TYPE).ok()?;
@@ -294,6 +292,7 @@ pub(crate) fn try_upgrade_old_data(
         &bundle_name,
         calling_info.app_index() as i32,
         calling_info.owner_info(),
+        None,
     );
     // Report the upgrade completion for the not-found fallback path.
     let report_func_name = format!("{}_upgrade", func_name);
@@ -310,7 +309,7 @@ fn is_sync_deleted(data: &DbMap) -> bool {
 }
 /// Open the database by its name if the db file exists, to avoid creating an
 /// empty database. Returns None if the file does not exist.
-fn open_db_if_exist(user_id: i32, db_name: &str, db_key: Option<Vec<u8>>) -> Result<Option<Database>> {
+pub(crate) fn open_db_if_exist(user_id: i32, db_name: &str, db_key: Option<Vec<u8>>) -> Result<Option<Database>> {
     let is_ce = db_key.is_some();
     let dbs = if is_ce { get_ce_user_dbs(user_id)? } else { get_de_user_dbs(user_id)? };
     if !dbs.iter().any(|db| db == db_name) {
@@ -403,6 +402,7 @@ fn classify_rows_by_owner(
     new_owner: &[u8],
     bundle_name: &str,
     user_id: i32,
+    old_appids: Option<&[String]>,
 ) -> Vec<DbMap> {
     // Collect the distinct app ids of the other owners, then match the whole
     // batch against the old app ids of the bundle with one bms call: the
@@ -423,7 +423,12 @@ fn classify_rows_by_owner(
             }
         }
     }
-    let flags = match_old_app_ids(bundle_name, user_id, &app_ids).unwrap_or_default();
+    let flags = match old_appids {
+        // The candidate list passed by the caller (the dlopen IPC): use it
+        // directly and save the bms query.
+        Some(old_appids) => app_ids.iter().map(|app_id| old_appids.contains(app_id)).collect::<Vec<bool>>(),
+        None => match_old_app_ids(bundle_name, user_id, &app_ids).unwrap_or_default(),
+    };
     let matched: HashSet<String> = app_ids
         .iter()
         .zip(flags.iter())
@@ -432,6 +437,16 @@ fn classify_rows_by_owner(
         .collect();
     let mut candidates = Vec::new();
     for data in datas {
+        // The transitional rows (the appIdentifier marker is set) never enter
+        // the old app id upgrade: they belong to the install-event and the
+        // self-heal lines, which carry the appIdentifier value to match. The
+        // dlopen and not-found entry points carry no appIdentifier, so they
+        // must not select these rows at all.
+        if let Some(Value::Bytes(app_identifier)) = data.get(column::APP_IDENTIFIER) {
+            if !app_identifier.is_empty() {
+                continue;
+            }
+        }
         let owner = match data.get(column::OWNER) {
             Some(Value::Bytes(owner)) => owner,
             _ => continue,
@@ -451,12 +466,15 @@ fn classify_rows_by_owner(
     candidates
 }
 
+/// The cached key pairs of one migration pass: (owner, auth type,
+/// accessibility, password set) -> (old calling, old key, new key).
+pub(crate) type KeyPairCache = HashMap<(Vec<u8>, u32, u32, bool), (CallingInfo, SecretKey, SecretKey)>;
 /// The context shared by the candidate rows of one database upgrade.
 struct UpgradeContext {
     user_id: i32,
     new_calling_info: CallingInfo,
     aliases: NewOwnerAliases,
-    key_cache: HashMap<(Vec<u8>, u32, u32, bool), (CallingInfo, SecretKey, SecretKey)>,
+    key_cache: KeyPairCache,
     /// The plugin handle: None when the plugin fails to load — only the
     /// auth-none data can be upgraded in that case (via huks directly).
     load: Option<Box<dyn IAssetPlugin>>,
@@ -602,6 +620,7 @@ fn upgrade_single_db(
     db_key: Option<Vec<u8>>,
     bundle_name: &str,
     new_owner: &[u8],
+    old_appids: Option<&[String]>,
 ) -> Result<()> {
     let Some(mut db) = open_db_if_exist(user_id, db_name, db_key)? else {
         return Ok(());
@@ -617,7 +636,7 @@ fn upgrade_single_db(
     let datas = db.query_datas(&vec![], &DbMap::new(), None, false)?;
     let aliases = collect_new_owner_aliases(&datas, new_owner);
     let mut counts = UpgradeCounts::default();
-    let candidates = classify_rows_by_owner(datas, new_owner, bundle_name, user_id);
+    let candidates = classify_rows_by_owner(datas, new_owner, bundle_name, user_id, old_appids);
     let mut ctx = UpgradeContext::new(user_id, new_owner, aliases)?;
     migrate_candidates(&mut db, &mut ctx, candidates, &mut counts);
     logi!("[OLD_APPID_UPGRADE]Upgrade the db:[{}] finish, upgraded rows:[{}], removed duplicated rows:[{}], removed deleted rows:[{}].",
@@ -628,7 +647,7 @@ fn upgrade_single_db(
 /// Upgrade the CE database of the bundle only if the db key cipher file exists.
 /// The user may not have unlocked the device yet: skip the CE upgrade in that
 /// case.
-fn upgrade_ce_db_if_unlocked(user_id: i32, db_name: &str, bundle_name: &str, new_owner: &[u8]) -> Result<()> {
+fn upgrade_ce_db_if_unlocked(user_id: i32, db_name: &str, bundle_name: &str, new_owner: &[u8], old_appids: Option<&[String]>) -> Result<()> {
     if !is_db_key_cipher_file_exist(user_id).unwrap_or(false) {
         return Ok(());
     }
@@ -637,53 +656,26 @@ fn upgrade_ce_db_if_unlocked(user_id: i32, db_name: &str, bundle_name: &str, new
         e
     })?;
     let ce_db_name = format!("enc_{}", db_name);
-    upgrade_single_db(user_id, &ce_db_name, db_key, bundle_name, new_owner)
+    upgrade_single_db(user_id, &ce_db_name, db_key, bundle_name, new_owner, old_appids)
 }
 
 /// Upgrade both the DE and the CE databases of the bundle: the two upgrades
 /// are independent — one failing does not stop the other; the error is
 /// returned after both are attempted.
-fn upgrade_user_dbs(user_id: i32, bundle_name: &str, app_index: i32, new_owner: &[u8]) -> Result<()> {
+pub(crate) fn upgrade_user_dbs(user_id: i32, bundle_name: &str, app_index: i32, new_owner: &[u8], old_appids: Option<&[String]>) -> Result<()> {
     let db_name = format!("Hap_{}_{}", bundle_name, app_index);
     let mut result = Ok(());
     // Upgrade the DE database.
-    if let Err(e) = upgrade_single_db(user_id, &db_name, None, bundle_name, new_owner) {
+    if let Err(e) = upgrade_single_db(user_id, &db_name, None, bundle_name, new_owner, old_appids) {
         loge!("[OLD_APPID_UPGRADE]Upgrade the DE db:[{}] failed, code:[{}].", db_name, e.code);
         result = Err(e);
     }
     // Upgrade the CE database only if the device is unlocked (the db key
     // cipher file exists): a CE failure does not affect the DE result.
-    if let Err(e) = upgrade_ce_db_if_unlocked(user_id, &db_name, bundle_name, new_owner) {
+    if let Err(e) = upgrade_ce_db_if_unlocked(user_id, &db_name, bundle_name, new_owner, old_appids) {
         loge!("[OLD_APPID_UPGRADE]Upgrade the CE db of bundle:[{}] failed, code:[{}].", bundle_name, e.code);
         result = Err(e);
     }
     result
 }
 
-pub(crate) fn upgrade_db_data_on_package_changed(user_id: i32, bundle_name: &str, app_index: i32) {
-    let _counter_user = AutoCounter::new();
-    let start = Instant::now();
-    let calling_info = CallingInfo::new_self();
-    let new_app_id = match get_bundle_app_id(bundle_name, user_id) {
-        Some(app_id) => app_id,
-        None => {
-            loge!("[OLD_APPID_UPGRADE]Get the current app id of bundle:[{}] failed, skip upgrading.", bundle_name);
-            report_op_result(
-                &calling_info,
-                start,
-                "on_package_changed_upgrade",
-                bundle_name,
-                &macros_lib::log_throw_error!(
-                    macros_lib::hisysevent::function!(),
-                    ErrCode::BmsError,
-                    "[FATAL]Get the current app id failed."
-                ),
-            );
-            return;
-        },
-    };
-    let new_owner = format!("{}_{}", new_app_id, app_index);
-
-    let result = upgrade_user_dbs(user_id, bundle_name, app_index, new_owner.as_bytes());
-    report_op_result(&calling_info, start, "on_package_changed_upgrade", bundle_name, &result);
-}

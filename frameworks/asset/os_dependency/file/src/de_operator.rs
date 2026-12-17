@@ -61,7 +61,7 @@ pub fn delete_user_de_dir(user_id: i32) -> Result<()> {
     let path: &Path = Path::new(&path_str);
     match fs::remove_dir_all(path) {
         Ok(_) => Ok(()),
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => {
             macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
                 ErrCode::FileOperationError, "[FATAL][SA]Delete user DE directory failed! error is [{}]", e )

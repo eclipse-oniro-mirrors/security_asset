@@ -65,7 +65,8 @@ const std::string DECISIONS_KEY = "controlDecisions";
 napi_value NapiRequestToolPermissions(const napi_env env, napi_callback_info info)
 {
     auto asyncContext = std::unique_ptr<RequestToolPermissionContext>(new (std::nothrow)RequestToolPermissionContext());
-    NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR, "Failed to create RequestToolPermissionContext");
+    NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
+        "Common internal error. Failed to create RequestToolPermissionContext");
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
         RequestToolPermissionContext *asyncContext = static_cast<RequestToolPermissionContext *>(context);
@@ -103,7 +104,8 @@ napi_value NapiRequestToolPermissions(const napi_env env, napi_callback_info inf
 napi_value NapiRequestToolTicket(const napi_env env, napi_callback_info info)
 {
     auto asyncContext = std::unique_ptr<RequestToolTicketContext>(new (std::nothrow)RequestToolTicketContext());
-    NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR, "Failed to create RequestToolTicketContext");
+    NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
+        "Common internal error. Failed to create RequestToolTicketContext");
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
         RequestToolTicketContext *asyncContext = static_cast<RequestToolTicketContext *>(context);
@@ -111,7 +113,7 @@ napi_value NapiRequestToolTicket(const napi_env env, napi_callback_info info)
         napi_value argv[REQUEST_TOOL_TICKET_ARG_COUNT] = { nullptr };
         NAPI_CALL_RETURN_ERR(env, napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr));
         NAPI_THROW_RETURN_ERR(env, argc < MIN_REQUEST_TOOL_TICKET_ARG_COUNT,
-            INVALID_PARAMETER, "Invalid number of arguments");
+            INVALID_PARAMETER, "Invalid parameter. Invalid number of arguments");
         NAPI_CALL_RETURN_ERR(env, NapiGetProperty(env, argv[0], asyncContext->cliCmdInfos));
         asyncContext->ticketOptions.ticketExpireTimeMs = DEFAULT_TICKET_EXPIRE_TIME_MS;
         if (argc >= REQUEST_TOOL_TICKET_ARG_COUNT) {
@@ -142,7 +144,8 @@ napi_value NapiRequestToolTicket(const napi_env env, napi_callback_info info)
 napi_value NapiGrantToolPermissionsByUser(const napi_env env, napi_callback_info info)
 {
     auto asyncContext = std::unique_ptr<GrantPermissionsContext>(new (std::nothrow)GrantPermissionsContext());
-    NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR, "Failed to create GrantPermissionsContext");
+    NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
+        "Common internal error. Failed to create GrantPermissionsContext");
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
         GrantPermissionsContext *asyncContext = static_cast<GrantPermissionsContext *>(context);
@@ -182,7 +185,7 @@ napi_value NapiGenerateControlledDevicePackage(const napi_env env, napi_callback
     auto asyncContext = std::unique_ptr<GenerateControlledDevicePackageContext>(
         new (std::nothrow) GenerateControlledDevicePackageContext());
     NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
-        "Failed to create GenerateControlledDevicePackageContext");
+        "Common internal error. Failed to create GenerateControlledDevicePackageContext");
 
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
@@ -230,7 +233,7 @@ napi_value NapiVerifyControlledDevicePackage(const napi_env env, napi_callback_i
     auto asyncContext = std::unique_ptr<VerifyControlledDevicePackageContext>(
         new (std::nothrow) VerifyControlledDevicePackageContext());
     NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
-        "Failed to create VerifyControlledDevicePackageContext");
+        "Common internal error. Failed to create VerifyControlledDevicePackageContext");
 
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
@@ -272,7 +275,7 @@ napi_value NapiGenerateControllerDevicePackage(const napi_env env, napi_callback
     auto asyncContext = std::unique_ptr<GenerateControllerDevicePackageContext>(
         new (std::nothrow) GenerateControllerDevicePackageContext());
     NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
-        "Failed to create GenerateControllerDevicePackageContext");
+        "Common internal error. Failed to create GenerateControllerDevicePackageContext");
 
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
@@ -320,7 +323,7 @@ napi_value NapiVerifyControllerDevicePackage(const napi_env env, napi_callback_i
     auto asyncContext = std::unique_ptr<VerifyControllerDevicePackageContext>(
         new (std::nothrow) VerifyControllerDevicePackageContext());
     NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
-        "Failed to create VerifyControllerDevicePackageContext");
+        "Common internal error. Failed to create VerifyControllerDevicePackageContext");
 
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
@@ -364,7 +367,7 @@ napi_value NapiGetRemoteGrantStatus(const napi_env env, napi_callback_info info)
     auto asyncContext = std::unique_ptr<GetRemoteGrantStatusContext>(
         new (std::nothrow) GetRemoteGrantStatusContext());
     NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
-        "Failed to create GetRemoteGrantStatusContext");
+        "Common internal error. Failed to create GetRemoteGrantStatusContext");
 
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
@@ -394,7 +397,7 @@ napi_value NapiUpdateRemoteGrantStatus(const napi_env env, napi_callback_info in
     auto asyncContext = std::unique_ptr<UpdateRemoteGrantStatusContext>(
         new (std::nothrow) UpdateRemoteGrantStatusContext());
     NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
-        "Failed to create UpdateRemoteGrantStatusContext");
+        "Common internal error. Failed to create UpdateRemoteGrantStatusContext");
 
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
@@ -429,7 +432,7 @@ napi_value NapiGenerateTaskChallenge(const napi_env env, napi_callback_info info
     auto asyncContext = std::unique_ptr<GenerateTaskChallengeContext>(
         new (std::nothrow) GenerateTaskChallengeContext());
     NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
-        "Failed to create GenerateTaskChallengeContext");
+        "Common internal error. Failed to create GenerateTaskChallengeContext");
 
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
@@ -473,7 +476,7 @@ napi_value NapiGenerateTaskIdentity(const napi_env env, napi_callback_info info)
     auto asyncContext = std::unique_ptr<GenerateTaskIdentityContext>(
         new (std::nothrow) GenerateTaskIdentityContext());
     NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
-        "Failed to create GenerateTaskIdentityContext");
+        "Common internal error. Failed to create GenerateTaskIdentityContext");
 
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
@@ -514,7 +517,7 @@ napi_value NapiRevokeTaskIdentity(const napi_env env, napi_callback_info info)
     auto asyncContext = std::unique_ptr<RevokeTaskIdentityContext>(
         new (std::nothrow) RevokeTaskIdentityContext());
     NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
-        "Failed to create RevokeTaskIdentityContext");
+        "Common internal error. Failed to create RevokeTaskIdentityContext");
 
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
@@ -923,7 +926,7 @@ napi_value NapiQueryControlAppStatus(const napi_env env, napi_callback_info info
     auto asyncContext = std::unique_ptr<QueryControlAppStatusContext>(
         new (std::nothrow) QueryControlAppStatusContext());
     NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
-        "Failed to create QueryControlAppStatusContext");
+        "Common internal error. Failed to create QueryControlAppStatusContext");
 
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
@@ -932,7 +935,8 @@ napi_value NapiQueryControlAppStatus(const napi_env env, napi_callback_info info
         size_t argc = SINGLE_ARG_COUNT;
         napi_value argv[SINGLE_ARG_COUNT] = { nullptr };
         NAPI_CALL_RETURN_ERR(env, napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr));
-        NAPI_THROW_RETURN_ERR(env, argc < SINGLE_ARG_COUNT, GENERAL_PARAMETER_ERROR, "Invalid number of arguments");
+        NAPI_THROW_RETURN_ERR(env, argc < SINGLE_ARG_COUNT, GENERAL_PARAMETER_ERROR,
+            "Invalid parameter. Invalid number of arguments");
         NAPI_CALL_RETURN_ERR(env, NapiGetProperty(env, argv[0], asyncContext->appInfoList));
         return napi_ok;
     };
@@ -982,7 +986,7 @@ napi_value NapiRequestControlAppPermissionFromUser(const napi_env env, napi_call
     auto asyncContext = std::unique_ptr<RequestControlAppPermissionContext>(
         new (std::nothrow) RequestControlAppPermissionContext());
     NAPI_THROW(env, asyncContext == nullptr, COMMON_INTERNAL_ERROR,
-        "Failed to create RequestControlAppPermissionContext");
+        "Common internal error. Failed to create RequestControlAppPermissionContext");
 
     asyncContext->parse = [](napi_env env, napi_callback_info info, AgentFenceAsyncContext *context)
         -> napi_status {
@@ -991,8 +995,10 @@ napi_value NapiRequestControlAppPermissionFromUser(const napi_env env, napi_call
         size_t argc = DOUBLE_ARG_COUNT;
         napi_value argv[DOUBLE_ARG_COUNT] = { nullptr, nullptr };
         NAPI_CALL_RETURN_ERR(env, napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr));
-        NAPI_THROW_RETURN_ERR(env, argc < DOUBLE_ARG_COUNT, GENERAL_PARAMETER_ERROR, "Invalid number of arguments");
-        NAPI_CALL_RETURN_ERR(env, napi_create_reference(env, argv[0], NAPI_REF_COUNT, &asyncContext->contextRef));
+        NAPI_THROW_RETURN_ERR(env, argc < DOUBLE_ARG_COUNT, GENERAL_PARAMETER_ERROR,
+            "Invalid parameter. Invalid number of arguments");
+        napi_status refStatus = napi_create_reference(env, argv[0], NAPI_REF_COUNT, &asyncContext->contextRef);
+        NAPI_THROW_RETURN_ERR(env, refStatus != napi_ok, INVALID_PARAMETER, "Invalid parameter. context is invalid.");
         NAPI_CALL_RETURN_ERR(env, NapiGetProperty(env, argv[1], asyncContext->appInfoList));
         ExtractCallerBundleName(env, argv[0], asyncContext);
         return napi_ok;

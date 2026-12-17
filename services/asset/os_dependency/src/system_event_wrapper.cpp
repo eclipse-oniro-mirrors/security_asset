@@ -14,6 +14,7 @@
  */
 
 #include <ctime>
+#include <mutex>
 #include <utility>
 #include <type_traits>
 
@@ -42,6 +43,7 @@ const char * const GROUP_IDS = "assetAccessGroups";
 const char * const OWNER_INFO_SEPARATOR = "_";
 const char * const GROUP_SEPARATOR = ",";
 const char * const KEEP_DATA = "keepData";
+const char * const APP_IDENTIFIER = "appIdentifier";
 const char * const COMMON_EVENT_UNINSTALLED_DATA_CLEARED = "usual.event.PACKAGE_UNINSTALLED_DATA_CLEARED";
 
 void ParseGroupIds(const std::string &groupIds, std::vector<std::string> &groupIdStrs,
@@ -70,6 +72,7 @@ void HandlePackageRemoved(const OHOS::AAFwk::Want &want, bool isSandBoxApp, OnPa
 {
     int userId = want.GetIntParam(USER_ID, INVALID_USERID);
     std::string appId = want.GetStringParam(APP_ID);
+    std::string appIdentifier = want.GetStringParam(APP_IDENTIFIER);
     int appIndex = isSandBoxApp ? want.GetIntParam(SANDBOX_APP_INDEX, -1) : want.GetIntParam(APP_INDEX, -1);
     if (appId.empty() || userId == INVALID_USERID || appIndex == -1) {
         LOGE("[FATAL]Get removed owner info failed, userId=%{public}d, appId=%{public}s, appIndex=%{public}d",
@@ -103,8 +106,9 @@ void HandlePackageRemoved(const OHOS::AAFwk::Want &want, bool isSandBoxApp, OnPa
     }
 
     if (onPackageRemoved != nullptr) {
+        ConstAssetBlob appIdentifierBlob = { appIdentifier.size(), (const uint8_t *)appIdentifier.c_str() };
         onPackageRemoved({ userId, appIndex, ownerBlob, developerIdBlob, groupIdBlobArray, bundleNameBlob,
-            keepdata });
+            appIdentifierBlob, keepdata });
     }
     LOGI("Receive event: PACKAGE_REMOVED, userId=%{public}d, appId=%{public}s, appIndex=%{public}d", userId,
         appId.c_str(), appIndex);
@@ -126,6 +130,7 @@ void HandleUninstallDataCleared(const OHOS::AAFwk::Want &want, OnUninstallDataCl
         }
     }
     std::string bundleName = want.GetStringParam(BUNDLE_NAME);
+    std::string appIdentifier = want.GetStringParam(APP_IDENTIFIER);
     if (bundleName.empty()) {
         bundleName = want.GetBundle();
     }
@@ -141,9 +146,35 @@ void HandleUninstallDataCleared(const OHOS::AAFwk::Want &want, OnUninstallDataCl
         return;
     }
     onUninstallDataCleared(userId, bundleName.c_str(), appId.empty() ? nullptr : appId.c_str(), appIndex,
-        developerId.empty() ? nullptr : developerId.c_str(), groupIds.empty() ? nullptr : groupIds.c_str());
+        groupIds.empty() ? nullptr : groupIds.c_str());
     LOGI("Receive event: PACKAGE_UNINSTALLED_DATA_CLEARED, userId=%{public}d, bundleName=%{public}s", userId,
         bundleName.c_str());
+}
+
+void HandlePackageAdded(const OHOS::AAFwk::Want &want, OnPackageAdded onPackageAdded)
+{
+    if (onPackageAdded == nullptr) {
+        return;
+    }
+    int userId = want.GetIntParam(USER_ID, INVALID_USERID);
+    std::string bundleName = want.GetStringParam(BUNDLE_NAME);
+    if (bundleName.empty()) {
+        bundleName = want.GetBundle();
+    }
+    // The identity of the newly installed app: the current app id and the
+    // stable app identifier decide whether the transitional data is migrated.
+    // The PACKAGE_ADDED event may not carry the appId: it is queried from
+    // the bundle manager on the rust side when missing (GetAssetGroupsInfo).
+    std::string appId = want.GetStringParam(APP_ID);
+    std::string appIdentifier = want.GetStringParam(APP_IDENTIFIER);
+    int appIndex = want.GetIntParam(APP_INDEX, 0);
+    if (userId == INVALID_USERID || bundleName.empty()) {
+        LOGE("[FATAL]Get package added info failed, userId=%{public}d", userId);
+        return;
+    }
+    onPackageAdded(userId, bundleName.c_str(), appId.empty() ? nullptr : appId.c_str(), appIndex,
+        appIdentifier.empty() ? nullptr : appIdentifier.c_str());
+    LOGI("Receive event: PACKAGE_ADDED, userId=%{public}d, bundleName=%{public}s", userId, bundleName.c_str());
 }
 
 void HandleAppRestore(const OHOS::AAFwk::Want &want, OnAppRestore onAppRestore)
@@ -151,6 +182,7 @@ void HandleAppRestore(const OHOS::AAFwk::Want &want, OnAppRestore onAppRestore)
     if (onAppRestore != nullptr) {
         int userId = want.GetIntParam(USER_ID, INVALID_USERID);
         std::string bundleName = want.GetStringParam(BUNDLE_NAME);
+    std::string appIdentifier = want.GetStringParam(APP_IDENTIFIER);
 
         int appIndex = want.GetIntParam(SANDBOX_APP_INDEX, -1);
         if (appIndex == -1) {
@@ -163,28 +195,6 @@ void HandleAppRestore(const OHOS::AAFwk::Want &want, OnAppRestore onAppRestore)
     }
 }
 
-void HandlePackageChanged(const OHOS::AAFwk::Want &want, OnPackageChanged onPackageChanged)
-{
-    if (onPackageChanged == nullptr) {
-        return;
-    }
-    int userId = want.GetIntParam(USER_ID, INVALID_USERID);
-    // The common app index is 0; the clone app index ranges from 1 to 100.
-    int appIndex = want.GetIntParam(APP_INDEX, 0);
-    std::string bundleName = want.GetBundle();
-    if (bundleName.empty()) {
-        bundleName = want.GetStringParam(BUNDLE_NAME);
-    }
-    if (bundleName.empty() || userId == INVALID_USERID) {
-        LOGE("[FATAL]Get package changed info failed, userId=%{public}d, bundleName=%{public}s",
-            userId, bundleName.c_str());
-        return;
-    }
-    // Only the bundle name, the user id and the app index are taken from the
-    // event: the current app id is queried from the bundle manager at the
-    // upgrade time (the event want is not trusted for the app id).
-    onPackageChanged(userId, bundleName.c_str(), appIndex);
-}
 
 void HandleConnectivityChange(int code, OnConnectivityChange onConnectivityChange)
 {
@@ -222,8 +232,8 @@ public:
             HandlePackageRemoved(want, true, this->eventCallBack.onPackageRemoved);
         } else if (action == COMMON_EVENT_UNINSTALLED_DATA_CLEARED) {
             HandleUninstallDataCleared(want, this->eventCallBack.onUninstallDataCleared);
-        } else if (action == CommonEventSupport::COMMON_EVENT_PACKAGE_CHANGED) {
-            HandlePackageChanged(want, this->eventCallBack.onPackageChanged);
+        } else if (action == CommonEventSupport::COMMON_EVENT_PACKAGE_ADDED) {
+            HandlePackageAdded(want, this->eventCallBack.onPackageAdded);
         } else if (action == CommonEventSupport::COMMON_EVENT_USER_REMOVED) {
             int userId = data.GetCode();
             HandleCallback(this->eventCallBack.onUserRemoved, userId);
@@ -261,9 +271,16 @@ private:
     const EventCallBack eventCallBack;
 };
 
+// Guards g_eventHandler and g_pinEventHandler: subscribe/unsubscribe can be
+// called concurrently from the startup thread and the samgr callback threads
+// (COMMON_EVENT_SERVICE_ID online/offline), so every read-modify-write of the
+// two global handlers must be serialized.
+std::mutex g_eventMutex;
 std::shared_ptr<SystemEventHandler> g_eventHandler = nullptr;
 std::shared_ptr<SystemEventHandler> g_pinEventHandler = nullptr;
-bool SubscribePinEvent(const EventCallBack eventCallBack)
+
+// Requires g_eventMutex held: reads and writes g_pinEventHandler.
+bool SubscribePinEventInner(const EventCallBack eventCallBack)
 {
     MatchingSkills matchingSkills;
     matchingSkills.AddEvent(COMMON_EVENT_USER_PIN_CREATED);
@@ -281,7 +298,8 @@ bool SubscribePinEvent(const EventCallBack eventCallBack)
     return CommonEventManager::SubscribeCommonEvent(g_pinEventHandler);
 }
 
-bool UnSubscribePinEvent(void)
+// Requires g_eventMutex held: reads and writes g_pinEventHandler.
+bool UnSubscribePinEventInner(void)
 {
     if (g_pinEventHandler == nullptr) {
         LOGW("Asset pin event handler is nullptr, no need to unsubscribe.");
@@ -297,14 +315,15 @@ bool UnSubscribePinEvent(void)
 
 bool SubscribeSystemEvent(const EventCallBack eventCallBack)
 {
-    bool ret = SubscribePinEvent(eventCallBack);
+    std::lock_guard<std::mutex> lock(g_eventMutex);
+    bool ret = SubscribePinEventInner(eventCallBack);
     LOGI("Subscribe pin event res: %{public}d", ret);
 
     MatchingSkills matchingSkills;
     matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_PACKAGE_REMOVED);
     matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_SANDBOX_PACKAGE_REMOVED);
     matchingSkills.AddEvent(COMMON_EVENT_UNINSTALLED_DATA_CLEARED);
-    matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_PACKAGE_CHANGED);
+    matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_PACKAGE_ADDED);
     matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_USER_REMOVED);
     matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_SCREEN_OFF);
     matchingSkills.AddEvent(CommonEventSupport::COMMON_EVENT_CHARGING);
@@ -328,7 +347,8 @@ bool SubscribeSystemEvent(const EventCallBack eventCallBack)
 
 bool UnSubscribeSystemEvent(void)
 {
-    bool ret = UnSubscribePinEvent();
+    std::lock_guard<std::mutex> lock(g_eventMutex);
+    bool ret = UnSubscribePinEventInner();
     LOGI("UnSubscribe pin event res: %{public}d", ret);
 
     if (g_eventHandler == nullptr) {

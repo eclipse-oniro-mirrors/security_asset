@@ -38,10 +38,12 @@ void Sha256(const uint8_t *input, uint32_t intputLen, uint8_t *output)
 int32_t GenerateRandom(uint8_t *random, uint32_t randomLen)
 {
     if (random == NULL) {
-        LOGE("invalid input for sha256");
+        LOGE("invalid input for GenerateRandom");
         return -1;
     }
-    if (RAND_priv_bytes(random, randomLen) < 0) {
+    // RAND_priv_bytes returns 1 on success, 0 on failure (entropy/DRBG error),
+    // and -1 only if the current RAND method is unsupported.
+    if (RAND_priv_bytes(random, randomLen) != 1) {
         LOGE("Generate random failed!");
         return -1;
     }

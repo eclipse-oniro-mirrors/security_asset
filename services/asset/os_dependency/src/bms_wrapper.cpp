@@ -90,6 +90,18 @@ int32_t GetBundleInfo(AssetGroupInfo &assetGroupInfo, ProcessInfo *processInfo)
     }
     processInfo->hapInfo.appId.size = assetGroupInfo.appId.size();
 
+    // Copy the app identifier (only present for HAP apps, empty for native).
+    if (!assetGroupInfo.appIdentifier.empty()) {
+        if (memcpy_s(processInfo->hapInfo.appIdentifier.data, processInfo->hapInfo.appIdentifier.size,
+            assetGroupInfo.appIdentifier.c_str(), assetGroupInfo.appIdentifier.size()) != EOK) {
+            LOGE("[FATAL]The app identifier buffer is too small.");
+            return ASSET_OUT_OF_MEMORY;
+        }
+        processInfo->hapInfo.appIdentifier.size = assetGroupInfo.appIdentifier.size();
+    } else {
+        processInfo->hapInfo.appIdentifier.size = 0;
+    }
+
     if (processInfo->hapInfo.groupId.data == nullptr || processInfo->hapInfo.groupId.size == 0) {
         return ASSET_SUCCESS;
     }
@@ -212,8 +224,17 @@ void ProcessBundleInfos(const std::vector<AppExecFwk::BundleInfo> &bundleInfos,
 
 int32_t ProcessGroupIds(AssetGroupInfo &assetGroupInfo, MutAssetBlobArrayChangeable *groupIds)
 {
+    // The caller pre-allocates the blob array and passes the capacity in groupIds->size;
+    // the group count returned by BMS is cross-process controlled data, so the capacity
+    // must be checked before each blob[i] access to avoid heap out-of-bounds writes.
+    uint32_t capacity = groupIds->size;
     size_t i = 0;
     for (const std::string &groupId : assetGroupInfo.assetAccessGroups) {
+        if (i >= capacity) {
+            LOGE("[FATAL]The group id count %{public}zu exceeds the buffer capacity %{public}u",
+                assetGroupInfo.assetAccessGroups.size(), capacity);
+            return ASSET_OUT_OF_MEMORY;
+        }
         if (memcpy_s(groupIds->blob[i].data, groupIds->blob[i].size,
             groupId.c_str(), groupId.size()) != EOK) {
             LOGE("[FATAL]The grooupId buffer is too small. Expect size: %{public}zu, actual size: %{public}u",
@@ -251,7 +272,34 @@ int32_t ProcessDeveloperId(AssetGroupInfo &assetGroupInfo, Asset_Blob *developer
     return ASSET_SUCCESS;
 }
 
+/// The bundle manager service runs in the foundation process (confirmed on
+/// device, 2026-12-10). The caller is pinned by the native token type plus
+/// the BMS native token process name. The local IPC layer does not carry
+/// the caller system ability id, so the process name is the strongest
+constexpr const char *BMS_PROCESS_NAME = "foundation";
 } // namespace
+
+bool IsCallerBms()
+{
+    // Only the bundle manager service may trigger the APPID migration: the
+    // dlopen so is loaded inside the BMS process, so the call must originate
+    // from the BMS process with a native (system ability) token.
+    uint32_t callerToken = IPCSkeleton::GetCallingTokenID();
+    if (AccessTokenKit::GetTokenTypeFlag(callerToken) != ATokenTypeEnum::TOKEN_NATIVE) {
+        LOGE("[IPC]Asset update app id: the caller token type is not native, reject.");
+        return false;
+    }
+    NativeTokenInfo nativeTokenInfo;
+    if (AccessTokenKit::GetNativeTokenInfo(callerToken, nativeTokenInfo) != RET_SUCCESS) {
+        LOGE("[IPC]Asset update app id: get the native token info failed, reject.");
+        return false;
+    }
+    if (nativeTokenInfo.processName != BMS_PROCESS_NAME) {
+        LOGE("[IPC]Asset update app id: the caller is not the BMS process, reject.");
+        return false;
+    }
+    return true;
+}
 
 int32_t GetCallingProcessInfo(uint32_t userId, uint64_t uid, ProcessInfo *processInfo, bool preload)
 {
@@ -382,6 +430,10 @@ int32_t IsDbInCeRemoveList(const char *db_name, bool *is_in_list)
 
 int32_t GetCallingHapGroups(uint64_t uid, MutAssetBlobArrayChangeable *groupIds, Asset_Blob *developerId)
 {
+    if (groupIds == nullptr || developerId == nullptr) {
+        LOGE("[FATAL]Invalid group ids or developer id buffer.");
+        return ASSET_INVALID_ARGUMENT;
+    }
     auto bundleMgr = GetBundleMgr();
     if (bundleMgr == nullptr) {
         LOGE("[FATAL]bundleMgr is nullptr, please check.");

@@ -101,6 +101,15 @@
                     }
                 },
                 {
+                    "name": "//base/security/asset/interfaces/inner_kits/dl_operator/asset:asset_dl_operator",
+                    "header": {
+                        "header_files": [
+                            "asset_dl_operator.h"
+                        ],
+                        "header_base": "//base/security/asset/interfaces/inner_kits/dl_operator/asset/inc"
+                    }
+                },
+                {
                     "name": "//base/security/asset/interfaces/inner_kits/rs/secure_access_fence:saf_sdk_rust",
                     "header": {
                         "header_files": [],

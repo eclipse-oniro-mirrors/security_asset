@@ -45,6 +45,7 @@ typedef struct {
     ConstAssetBlob developerId;
     ConstAssetBlobArray groupIds;
     ConstAssetBlob bundleName;
+    ConstAssetBlob appIdentifier;
     bool keepdata;
 } PackageInfo;
 
@@ -57,8 +58,8 @@ typedef void (*OnUserUnlocked)(int32_t);
 typedef void (*OnConnectivityChange)(void);
 typedef void (*OnDataShareReady)(void);
 typedef void (*OnUserSwitched)(int32_t);
-typedef void (*OnUninstallDataCleared)(int32_t, const char *, const char *, int32_t, const char *, const char *);
-typedef void (*OnPackageChanged)(int32_t, const char *, int32_t);
+typedef void (*OnUninstallDataCleared)(int32_t, const char *, const char *, int32_t, const char *);
+typedef void (*OnPackageAdded)(int32_t, const char *, const char *, int32_t, const char *);
 
 typedef struct {
     OnPackageRemoved onPackageRemoved;
@@ -71,7 +72,7 @@ typedef struct {
     OnDataShareReady onDataShareReady;
     OnUserSwitched onUserSwitched;
     OnUninstallDataCleared onUninstallDataCleared;
-    OnPackageChanged onPackageChanged;
+    OnPackageAdded onPackageAdded;
 } EventCallBack;
 
 #ifdef __cplusplus

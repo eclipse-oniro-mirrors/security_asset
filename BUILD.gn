@@ -33,6 +33,7 @@ group("asset_component") {
     deps += [
       "sa_profile:asset_sa_profiles",
       "services/asset/core_service:asset_service",
+      "interfaces/inner_kits/dl_operator/asset:asset_dl_operator",
       "services/asset/plugin:asset_plugin",
     ]
   }

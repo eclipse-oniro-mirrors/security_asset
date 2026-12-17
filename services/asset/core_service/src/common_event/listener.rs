@@ -378,6 +378,7 @@ fn retain_data_on_keepdata_uninstall(package_info: PackageInfoFfi) {
         app_index: package_info.app_index,
         developer_id: if package_info.app_index == 0 { developer_id.clone() } else { String::new() },
         group_ids: if package_info.app_index == 0 { group_ids.clone() } else { Vec::new() },
+        app_identifier: String::from_utf8_lossy(&blob_to_vec(&package_info.app_identifier)).to_string(),
     };
     if let Err(e) = add_keepdata_entry(package_info.user_id, &entry) {
         loge!("Write keepdata entry failed, code:{}, msg:{}", e.code as u32, e.msg);
@@ -386,6 +387,22 @@ fn retain_data_on_keepdata_uninstall(package_info: PackageInfoFfi) {
 
 pub(crate) extern "C" fn on_package_removed(package_info: PackageInfoFfi) {
     let _counter_user = AutoCounter::new();
+    // Upgrade all the data of the bundle databases to the appIdentifier AAD
+    // right away (spec R-3): the rows become transitional for the later
+    // reinstall self-heal; the rest of the uninstall flow proceeds unchanged.
+    let bundle_name = String::from_utf8_lossy(&blob_to_vec(&package_info.bundle_name)).to_string();
+    let app_identifier =
+        String::from_utf8_lossy(&blob_to_vec(&package_info.app_identifier)).to_string();
+    let app_id = String::from_utf8_lossy(&blob_to_vec(&package_info.owner))
+        .strip_suffix(&format!("_{}", package_info.app_index))
+        .map(|s| s.to_string()).unwrap_or_default();
+    crate::appid_migration::wrap_db_rows_with_app_identifier(
+        package_info.user_id,
+        &bundle_name,
+        &app_id,
+        package_info.app_index,
+        &app_identifier,
+    );
     if package_info.keepdata {
         // Retain the critical assets: record the keepdata marker and skip the
         // baseline deletion chain (db data, HUKS keys and plugin notification).
@@ -442,7 +459,6 @@ pub(crate) fn on_uninstall_data_cleared(
     bundle_name: String,
     app_id: Option<String>,
     app_index: Option<i32>,
-    developer_id: Option<String>,
     group_ids: Option<Vec<String>>,
 ) {
     let _counter_user = AutoCounter::new();
@@ -501,14 +517,19 @@ pub(crate) fn on_uninstall_data_cleared(
     let _ = remove_keepdata_entries(user_id, &targets);
 
     // Clean the group data following the baseline uninstall group logic (spec R-5).
-    if let (Some(developer_id), Some(group_ids)) = (developer_id.as_ref(), group_ids.as_ref()) {
-        let owner = targets
-            .iter()
-            .find(|entry| entry.app_index == 0)
-            .or_else(|| entries.first())
-            .map(|entry| format!("{}_{}", entry.app_id, entry.app_index).into_bytes())
-            .unwrap_or_default();
-        clean_group_data_on_data_cleared(user_id, owner, developer_id, group_ids, start_time);
+    // The developer id is taken from the first matched keepdata entry (the
+    // event no longer carries it: 5-param contract, 2026-12-10).
+    if let Some(group_ids) = group_ids.as_ref() {
+        let developer_id = entries.first().map(|entry| entry.developer_id.clone());
+        if let Some(developer_id) = developer_id {
+            let owner = targets
+                .iter()
+                .find(|entry| entry.app_index == 0)
+                .or_else(|| entries.first())
+                .map(|entry| format!("{}_{}", entry.app_id, entry.app_index).into_bytes())
+                .unwrap_or_default();
+            clean_group_data_on_data_cleared(user_id, owner, &developer_id, group_ids, start_time);
+        }
     }
 }
 
@@ -519,7 +540,6 @@ extern "C" fn on_uninstall_data_cleared_ffi(
     bundle_name: *const c_char,
     app_id: *const c_char,
     app_index: i32,
-    developer_id: *const c_char,
     group_ids: *const c_char,
 ) {
     if bundle_name.is_null() {
@@ -533,34 +553,45 @@ extern "C" fn on_uninstall_data_cleared_ffi(
         Some(unsafe { CStr::from_ptr(app_id) }.to_string_lossy().to_string())
     };
     let app_index = if app_index >= 0 { Some(app_index) } else { None };
-    let developer_id = if developer_id.is_null() {
-        None
-    } else {
-        Some(unsafe { CStr::from_ptr(developer_id) }.to_string_lossy().to_string())
-    };
     let group_ids = if group_ids.is_null() {
         None
     } else {
         let group_ids = unsafe { CStr::from_ptr(group_ids) }.to_string_lossy().to_string();
         Some(group_ids.split(GROUP_SEPARATOR).map(|group_id| group_id.to_string()).collect())
     };
-    on_uninstall_data_cleared(user_id, bundle_name, app_id, app_index, developer_id, group_ids);
+
+    on_uninstall_data_cleared(user_id, bundle_name, app_id, app_index, group_ids);
 }
 
-/// FFI entry of PACKAGE_CHANGED from the C++ subscriber: convert the C string
-/// parameters and forward them to the old app id data upgrade.
-extern "C" fn on_package_changed_ffi(user_id: i32, bundle_name: *const c_char, app_index: i32) {
+
+/// FFI entry of PACKAGE_ADDED from the C++ subscriber: convert the C string
+/// parameters and forward them to the install-time transitional migration.
+extern "C" fn on_package_added_ffi(
+    user_id: i32,
+    bundle_name: *const c_char,
+    app_id: *const c_char,
+    app_index: i32,
+    app_identifier: *const c_char,
+) {
     if bundle_name.is_null() {
-        loge!("[FATAL]Package changed bundle name is null.");
+        loge!("[FATAL]Package added bundle name is null.");
         return;
     }
     let bundle_name = unsafe { CStr::from_ptr(bundle_name) }.to_string_lossy().to_string();
-    logi!("On package -{}-{}-{}- changed.", user_id, bundle_name, app_index);
-    crate::operations::old_appid_upgrade::upgrade_db_data_on_package_changed(
-        user_id,
-        &bundle_name,
-        app_index,
-    );
+    // The event may not carry the app id: it is queried from the bundle
+    // manager when missing (the migration driver handles the empty case).
+    let app_id = if app_id.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(app_id) }.to_string_lossy().to_string()
+    };
+    let app_identifier = if app_identifier.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(app_identifier) }.to_string_lossy().to_string()
+    };
+    logi!("On package -{}-{}-{}- added, app id -{}-.", user_id, bundle_name, app_index, app_id);
+    crate::appid_migration::migrate_appid_data_on_package_added(user_id, &bundle_name, &app_id, app_index, &app_identifier);
 }
 
 /// Clean the group data of the clear-data event, following the baseline
@@ -1035,9 +1066,8 @@ struct EventCallBack {
     on_connectivity_change: extern "C" fn(),
     on_data_share_ready: extern "C" fn(),
     on_user_switched: extern "C" fn(i32),
-    on_uninstall_data_cleared:
-        extern "C" fn(i32, *const c_char, *const c_char, i32, *const c_char, *const c_char),
-    on_package_changed: extern "C" fn(i32, *const c_char, i32),
+    on_uninstall_data_cleared: extern "C" fn(i32, *const c_char, *const c_char, i32, *const c_char),
+    on_package_added: extern "C" fn(i32, *const c_char, *const c_char, i32, *const c_char),
 }
 
 extern "C" {
@@ -1061,7 +1091,7 @@ pub(crate) fn subscribe() {
             on_data_share_ready,
             on_user_switched,
             on_uninstall_data_cleared: on_uninstall_data_cleared_ffi,
-            on_package_changed: on_package_changed_ffi,
+            on_package_added: on_package_added_ffi,
         };
         if SubscribeSystemEvent(call_back.clone()) {
             logi!("Subscribe system event success.");

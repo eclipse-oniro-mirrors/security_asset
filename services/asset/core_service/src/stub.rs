@@ -176,6 +176,10 @@ fn on_remote_request(stub: &AssetService, code: u32, data: &mut MsgParcel, reply
     if matches!(ipc_code, IpcCode::PrivacyGenTarget | IpcCode::PrivacyDecryptCiphertext) {
         return crate::privacy::request(code, data, reply);
     }
+    // Handle the BMS APPID update before the normal flow (raw parcel, not AssetMap).
+    if matches!(ipc_code, IpcCode::UpdateAppId) {
+        return process_update_app_id(data, reply);
+    }
     match ipc_code {
         IpcCode::BatchAdd | IpcCode::BatchRemove | IpcCode::BatchUpdate => {
             return process_batch_data(stub, data, reply, &ipc_code);
@@ -240,8 +244,90 @@ fn on_extension_request(_stub: &AssetService, code: u32, data: &mut MsgParcel, r
     IpcStatusCode::Failed as i32
 }
 
+extern "C" {
+    fn IsCallerBms() -> bool;
+}
+
+/// Upper bound of candidate old APPIDs accepted from one IPC request.
+const MAX_CANDIDATE_APPIDS: u32 = 100000;
+fn process_update_app_id(
+    data: &mut MsgParcel,
+    reply: &mut MsgParcel,
+) -> IpcResult<()> {
+    // Only the bundle manager service (the dlopen so is loaded inside the
+    // BMS process, SA 401) may trigger the APPID migration (spec R-12).
+    if !unsafe { IsCallerBms() } {
+        loge!("[IPC]Asset update app id: the caller is not BMS, rejected.");
+        return Err(IpcStatusCode::InvalidValue);
+    }
+    // Read parameters in the same order as the dl_operator writes them.
+    let new_appid = data.read::<String>().map_err(ipc_err_handle)?;
+    let count = data.read::<u32>().map_err(ipc_err_handle)?;
+    if count > MAX_CANDIDATE_APPIDS {
+        loge!("[IPC]Asset update app id: candidate count {} exceeds limit.", count);
+        return Err(IpcStatusCode::InvalidValue);
+    }
+    let mut old_appid_list: Vec<String> = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        old_appid_list.push(data.read::<String>().map_err(ipc_err_handle)?);
+    }
+    let user_id = data.read::<i32>().map_err(ipc_err_handle)?;
+    let bundle_name = data.read::<String>().map_err(ipc_err_handle)?;
+    let app_index = data.read::<i32>().map_err(ipc_err_handle)?;
+    // Truncate the candidate list in logs to prevent flooding (up to 100K).
+    let preview: Vec<&str> = old_appid_list.iter().take(3).map(|s| s.as_str()).collect();
+    logi!("Update app id: bundle={}, user={}, app_index={}, candidates:[{}...]({} total), new={}",
+        bundle_name, user_id, app_index, preview.join(","), old_appid_list.len(), new_appid);
+    // The migration may iterate a large amount of data (every row of the
+    // bundle databases): run it in a background thread so the BMS caller
+    // gets an immediate response instead of blocking on the IPC (which
+    // could freeze the BMS process on slow upgrades, spec R-12).
+    ylong_runtime::spawn(async move {
+        // Hold an auto counter for the whole migration: without it the SA
+        // could go idle and be unloaded while the async migration is still
+        // running (the IPC reply has already been sent).
+        let _counter = AutoCounter::new();
+        let new_owner = format!("{}_{}", new_appid, app_index);
+        let start_time = std::time::Instant::now();
+        let result = crate::operations::old_appid_upgrade::upgrade_user_dbs(
+            user_id,
+            &bundle_name,
+            app_index,
+            new_owner.as_bytes(),
+            Some(&old_appid_list),
+        );
+        match &result {
+            Ok(()) => logi!("Update app id async: migration done, bundle={}.", bundle_name),
+            Err(e) => loge!(
+                "[FATAL]Update app id async: migration failed, bundle={}, code:{}, msg:{}",
+                bundle_name, e.code as u32, e.msg),
+        };
+        let new_calling = asset_common::CallingInfo::new(
+            user_id,
+            asset_common::OwnerType::Hap,
+            new_owner.as_bytes().to_vec(),
+            None,
+        );
+        crate::sys_event::report_op_result(
+            &new_calling,
+            start_time,
+            "update_app_id",
+            &format!("bundle:{}, candidates_count:{}, new:{}", bundle_name, old_appid_list.len(), new_appid),
+            &result,
+        );
+    });
+    // Reply immediately: the migration is accepted and runs asynchronously.
+    reply.write::<u32>(&IPC_SUCCESS)?;
+    Ok(())
+}
+
 fn asset_err_handle(e: AssetError) -> IpcStatusCode {
     loge!("[IPC]Asset error code = {}, msg is {}", e.code, e.msg);
+    IpcStatusCode::InvalidValue
+}
+
+fn ipc_err_handle(e: IpcStatusCode) -> IpcStatusCode {
+    loge!("[IPC]Asset IPC error = {:?}", e);
     IpcStatusCode::InvalidValue
 }
 

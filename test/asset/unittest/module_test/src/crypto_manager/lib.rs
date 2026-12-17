@@ -18,19 +18,11 @@ use std::sync::Mutex;
 use std::{
     ffi::{c_char, CString},
     ptr::null,
-    process::Command,
-    thread,
-    time::Duration
 };
 
 use asset_common::{CallingInfo, OwnerType};
 use asset_crypto_manager::{crypto::*, crypto_manager::*, secret_key::*};
 use asset_definition::{Accessibility, AuthType, ErrCode};
-
-const WAIT_FOR_ACCESS_TOKEN_START: u32 = 500;
-const AC_TKN_SVC: &str = "accesstoken_service";
-const SVC_CTRL: &str = "service_control";
-const PID_OF_ACCESS_TOKEN_SERVICE: &str = "pidof accesstoken_service";
 
 pub const AAD_SIZE: u32 = 8;
 
@@ -75,47 +67,10 @@ fn grant_self_permission_inner() -> i32 {
     }	
 }
 
-fn restart_access_token_service() {
-    println!("{}", PID_OF_ACCESS_TOKEN_SERVICE);
-    Command::new("sh")
-        .arg("-c")
-        .arg(PID_OF_ACCESS_TOKEN_SERVICE)
-        .spawn()
-        .expect("failed to execute process");
-
-    Command::new("sh")
-        .arg("-c")
-        .arg(format!("{} stop {}", SVC_CTRL, AC_TKN_SVC))
-        .spawn()
-        .expect("failed to execute process");
-
-    println!("{}", PID_OF_ACCESS_TOKEN_SERVICE);
-
-    Command::new("sh")
-        .arg("-c")
-        .arg(PID_OF_ACCESS_TOKEN_SERVICE)
-        .spawn()
-        .expect("failed to execute process");
-
-    Command::new("sh")
-        .arg("-c")
-        .arg(format!("{} start {}", SVC_CTRL, AC_TKN_SVC))
-        .spawn()
-        .expect("failed to execute process");
-
-    thread::sleep(Duration::from_millis(WAIT_FOR_ACCESS_TOKEN_START.into()));
-
-    println!("{}", PID_OF_ACCESS_TOKEN_SERVICE);
-    Command::new("sh")
-        .arg("-c")
-        .arg(PID_OF_ACCESS_TOKEN_SERVICE)
-        .spawn()
-        .expect("failed to execute process");
-}
-
 fn grant_self_permission() -> i32 {
-    let _ = grant_self_permission_inner();
-    restart_access_token_service();
+    // nativetoken_kit writes the permission bits into the kernel directly (the
+    // service side reads kernel state first on permission checks), so no
+    // access_token service restart is needed.
     grant_self_permission_inner()
 }
 

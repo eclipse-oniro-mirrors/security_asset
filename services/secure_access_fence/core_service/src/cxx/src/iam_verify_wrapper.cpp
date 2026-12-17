@@ -47,6 +47,7 @@ struct IamVerifyAsyncResult {
     int32_t resultCode {IAM_VERIFY_RESULT_NOT_SET};
     std::vector<uint8_t> challenge;
     uint32_t authTrustLevel {0};
+    int32_t tokenType {0};
 };
 
 struct IamRedeemAsyncResult {
@@ -69,6 +70,7 @@ public:
             if (result == SUCCESS) {
                 extraInfo.GetUint8ArrayValue(Attributes::ATTR_CHALLENGE, verifyResult.challenge);
                 extraInfo.GetUint32Value(Attributes::ATTR_AUTH_TRUST_LEVEL, verifyResult.authTrustLevel);
+                extraInfo.GetInt32Value(Attributes::ATTR_TOKEN_TYPE, verifyResult.tokenType);
             }
             if (auto sharedPromise = weakPromise_.lock()) {
                 sharedPromise->set_value(verifyResult);
@@ -135,6 +137,7 @@ IamVerifyResult VerifyAuthToken(const rust::Vec<uint8_t> &authToken, uint64_t al
         ret.challenge.push_back(b);
     }
     ret.auth_trust_level = verifyResult.authTrustLevel;
+    ret.token_type = verifyResult.tokenType;
     return ret;
 }
 

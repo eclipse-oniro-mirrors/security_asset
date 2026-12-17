@@ -93,7 +93,8 @@ namespace {
     {
         switch (errorCode) {
             case PERMISSION_DENAIL:
-                return "Permission denied. Caller does not have the required permission";
+                return "Permission verification failed. The application does not have the permission "
+                    "required to call the API.";
             case NOT_SYSTEM_APP:
                 return "The caller is not a system application.";
             case GENERAL_PARAMETER_ERROR:
@@ -101,7 +102,7 @@ namespace {
             case INVALID_PARAMETER:
                 return "Invalid parameter. Passed in parameter is invalid";
             case SERVICE_ABNORMAL:
-                return "Service is abnormal.";
+                return "Service is abnormal. possible cause: IPC failed.";
             case COMMON_INTERNAL_ERROR:
                 return "Common internal error. An internal error occurs when querying CLI "
                     "permissions or runtime permission information.";
@@ -135,6 +136,8 @@ namespace {
             NAPI_CALL_RETURN_VOID(env, napi_resolve_deferred(env, context->deferred, result));
         } else {
             AgentFenceErrorCode errCode = MapErrorCode(context->result);
+            LOGE("[FATAL][NAPI]reject promise, errorCode:%{public}d, errorMessage:%{public}s",
+                static_cast<int32_t>(errCode), GetErrorMessage(errCode).c_str());
             napi_value result = NapiCreateError(env, static_cast<int32_t>(errCode), GetErrorMessage(errCode).c_str());
             NAPI_CALL_RETURN_VOID(env, napi_reject_deferred(env, context->deferred, result));
         }
@@ -218,11 +221,11 @@ napi_status NapiGetProperty(const napi_env env, napi_value object, int64_t &valu
 napi_status NapiGetProperty(const napi_env env, napi_value object, std::string &value)
 {
     NAPI_RETURN_IF_VALUE_UNDEFINED(env, object);
-    NAPI_THROW_RETURN_ERR(env, type != napi_string, INVALID_PARAMETER, "Invalid type. Expect string");
+    NAPI_THROW_RETURN_ERR(env, type != napi_string, INVALID_PARAMETER, "Invalid parameter. Expect string type.");
     size_t length = 0;
     NAPI_CALL_RETURN_ERR(env, napi_get_value_string_utf8(env, object, nullptr, 0, &length));
     NAPI_THROW_RETURN_ERR(env, length >= MAX_BUFF_SIZE, INVALID_PARAMETER,
-        "String length exceeds MAX_BUFF_SIZE");
+        "Invalid parameter. String length exceeds MAX_BUFF_SIZE");
     std::vector<char> buffer(length + 1, 0);
     NAPI_CALL_RETURN_ERR(env, napi_get_value_string_utf8(env, object, buffer.data(), length + 1, &length));
     value = buffer.data();
@@ -517,14 +520,14 @@ napi_status NapiGetProperty(const napi_env env, napi_value object, SAF::CommandI
     if (napi_get_named_property(env, object, "cliCmdName", &propValue) == napi_ok) {
         NAPI_CALL_RETURN_ERR(env, NapiGetProperty(env, propValue, commandInfo.cmdName));
         NAPI_THROW_RETURN_ERR(env, commandInfo.cmdName.empty(), INVALID_PARAMETER,
-            "cliCmdName cannot be empty");
+            "Invalid parameter. cliCmdName cannot be empty.");
         NAPI_THROW_RETURN_ERR(env, commandInfo.cmdName.length() > MAX_CMD_NAME_LENGTH,
-            INVALID_PARAMETER, "cliCmdName length exceeds limit");
+            INVALID_PARAMETER, "Invalid parameter. cliCmdName length exceeds limit.");
     }
     if (napi_get_named_property(env, object, "subCliCmdName", &propValue) == napi_ok) {
         NAPI_CALL_RETURN_ERR(env, NapiGetProperty(env, propValue, commandInfo.subCmd));
         NAPI_THROW_RETURN_ERR(env, commandInfo.subCmd.length() > MAX_CMD_NAME_LENGTH,
-            INVALID_PARAMETER, "subCliCmdName length exceeds limit");
+            INVALID_PARAMETER, "Invalid parameter. subCliCmdName length exceeds limit.");
     }
     return napi_ok;
 }
@@ -535,9 +538,9 @@ napi_status NapiGetProperty(const napi_env env, napi_value object,
     NAPI_RETURN_IF_VALUE_UNDEFINED(env, object);
     uint32_t count = 0;
     NAPI_CALL_RETURN_ERR(env, napi_get_array_length(env, object, &count));
-    NAPI_THROW_RETURN_ERR(env, count == 0, INVALID_PARAMETER, "CommandInfo cannot be empty");
+    NAPI_THROW_RETURN_ERR(env, count == 0, INVALID_PARAMETER, "Invalid parameter. CommandInfo cannot be empty");
     NAPI_THROW_RETURN_ERR(env, count > MAX_CLI_CMD_INFOS_COUNT, INVALID_PARAMETER,
-        "CommandInfo count exceeds limit");
+        "Invalid parameter. CommandInfo count exceeds limit");
     for (uint32_t i = 0; i < count; ++i) {
         napi_value item = nullptr;
         NAPI_CALL_RETURN_ERR(env, napi_get_element(env, object, i, &item));
@@ -555,7 +558,7 @@ napi_status NapiGetProperty(const napi_env env, napi_value object, SAF::TicketOp
     if (napi_get_named_property(env, object, "ticketExpireTimeMs", &propValue) == napi_ok) {
         NAPI_CALL_RETURN_ERR(env, NapiGetProperty(env, propValue, ticketOptions.ticketExpireTimeMs));
         NAPI_THROW_RETURN_ERR(env, ticketOptions.ticketExpireTimeMs > MAX_TICKET_EXPIRE_TIME_MS,
-            INVALID_PARAMETER, "ticketExpireTimeMs exceeds limit");
+            INVALID_PARAMETER, "Invalid parameter. ticketExpireTimeMs exceeds 60s.");
     }
     return napi_ok;
 }
@@ -889,10 +892,11 @@ napi_status NapiGetProperty(const napi_env env, napi_value object, SAF::AppInfo 
     NAPI_RETURN_IF_VALUE_UNDEFINED(env, object);
     napi_value propValue = nullptr;
     napi_status status = napi_get_named_property(env, object, "bundleName", &propValue);
-    NAPI_THROW_RETURN_ERR(env, status != napi_ok, GENERAL_PARAMETER_ERROR, "bundleName is required");
+    NAPI_THROW_RETURN_ERR(env, status != napi_ok, GENERAL_PARAMETER_ERROR,
+        "Invalid parameter. bundleName is required.");
     NAPI_CALL_RETURN_ERR(env, NapiGetProperty(env, propValue, appInfo.bundleName));
     status = napi_get_named_property(env, object, "index", &propValue);
-    NAPI_THROW_RETURN_ERR(env, status != napi_ok, GENERAL_PARAMETER_ERROR, "index is required");
+    NAPI_THROW_RETURN_ERR(env, status != napi_ok, GENERAL_PARAMETER_ERROR, "Invalid parameter. index is required.");
     NAPI_CALL_RETURN_ERR(env, NapiGetProperty(env, propValue, appInfo.index));
     return napi_ok;
 }
@@ -902,7 +906,7 @@ napi_status NapiGetProperty(const napi_env env, napi_value object, std::vector<S
     NAPI_RETURN_IF_VALUE_UNDEFINED(env, object);
     uint32_t count = 0;
     NAPI_CALL_RETURN_ERR(env, napi_get_array_length(env, object, &count));
-    NAPI_THROW_RETURN_ERR(env, count == 0, GENERAL_PARAMETER_ERROR, "AppInfo cannot be empty");
+    NAPI_THROW_RETURN_ERR(env, count == 0, GENERAL_PARAMETER_ERROR, "Invalid parameter. AppInfo cannot be empty");
     for (uint32_t i = 0; i < count; ++i) {
         napi_value item = nullptr;
         NAPI_CALL_RETURN_ERR(env, napi_get_element(env, object, i, &item));
@@ -957,6 +961,16 @@ napi_value MapErrCodeToBusinessError(const napi_env env, int32_t resultCode)
 {
     AgentFenceErrorCode errCode = MapErrorCode(resultCode);
     return NapiCreateError(env, static_cast<int32_t>(errCode), GetErrorMessage(errCode).c_str());
+}
+
+int32_t MapExternalErrCode(int32_t resultCode)
+{
+    return static_cast<int32_t>(MapErrorCode(resultCode));
+}
+
+std::string GetExternalErrMessage(int32_t resultCode)
+{
+    return GetErrorMessage(MapErrorCode(resultCode));
 }
 } // SAF_ASSET_COMMON
 } // Security
