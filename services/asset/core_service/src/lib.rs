@@ -82,6 +82,7 @@ struct PackageInfo {
     bundle_name: String,
     app_identifier: String,
     keepdata: bool,
+    old_app_ids: Vec<String>,
 }
 
 #[repr(C)]
@@ -94,6 +95,7 @@ struct PackageInfoFfi {
     bundle_name: ConstAssetBlob,
     app_identifier: ConstAssetBlob,
     keepdata: bool,
+    old_app_ids: ConstAssetBlobArray,
 }
 
 static DELAYED_UNLOAD_TIME_IN_SEC: i32 = 20;

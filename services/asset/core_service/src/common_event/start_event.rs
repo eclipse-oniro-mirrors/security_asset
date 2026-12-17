@@ -37,6 +37,7 @@ const KEEP_DATA: &str = "keepData";
 const UID: &str = "uid";
 const NET_CONN_STATE_CONNECTED: &str = "3";
 const APP_IDENTIFIER: &str = "appIdentifier";
+const OLD_APP_IDS: &str = "oldAppIds";
 
 struct PackageRemovedWant<'a>(&'a HashMap<String, String>);
 impl WantParser<PackageInfo> for PackageRemovedWant<'_> {
@@ -102,7 +103,12 @@ impl WantParser<PackageInfo> for PackageRemovedWant<'_> {
         // parse appIdentifier from want (optional: older BMS may not carry
         // it — the uninstall flow still runs, only the AAD wrap is skipped).
         let app_identifier = self.0.get(APP_IDENTIFIER).map(|v| v.to_string()).unwrap_or_default();
-        Ok(PackageInfo { user_id, app_index, app_id, developer_id, group_ids, bundle_name, app_identifier, keepdata })
+        // parse oldAppIds from want (comma-separated, BMS fills them).
+        let old_app_ids = match self.0.get(OLD_APP_IDS) {
+            Some(v) => v.split(GROUP_SEPARATOR).map(|s| s.to_string()).collect(),
+            None => Vec::new(),
+        };
+        Ok(PackageInfo { user_id, app_index, app_id, developer_id, group_ids, bundle_name, app_identifier, keepdata, old_app_ids })
     }
 }
 
@@ -114,6 +120,7 @@ fn handle_package_removed(want: &HashMap<String, String>) {
             Some(developer_id) => ConstAssetBlob { size: developer_id.len() as u32, data: developer_id.as_ptr() },
             None => ConstAssetBlob { size: 0, data: null() },
         };
+
         let mut group_id_blobs: Vec<ConstAssetBlob> = Vec::new();
         let group_ids = match package_info.group_ids() {
             Some(group_ids) => {
@@ -124,8 +131,17 @@ fn handle_package_removed(want: &HashMap<String, String>) {
             },
             None => ConstAssetBlobArray { size: 0, blobs: null() },
         };
+
         let bundle_name =
             ConstAssetBlob { size: package_info.bundle_name.len() as u32, data: package_info.bundle_name.as_ptr() };
+
+        let mut old_app_id_blobs: Vec<ConstAssetBlob> = Vec::new();
+        for id in &package_info.old_app_ids {
+            old_app_id_blobs.push(ConstAssetBlob { size: id.len() as u32, data: id.as_ptr() });
+        }
+        let old_app_ids =
+            ConstAssetBlobArray { size: old_app_id_blobs.len() as u32, blobs: old_app_id_blobs.as_ptr() };
+
         listener::on_package_removed(PackageInfoFfi {
             user_id: package_info.user_id,
             app_index: package_info.app_index,
@@ -138,6 +154,7 @@ fn handle_package_removed(want: &HashMap<String, String>) {
                 data: package_info.app_identifier.as_ptr(),
             },
             keepdata: package_info.keepdata,
+            old_app_ids,
         });
     };
 }

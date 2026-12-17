@@ -19,7 +19,7 @@
 
 | 存储类型 | db 文件 | 过渡态行为 |
 | -------- | ------- | ---------- |
-| DE 数据 | `Hap_{bundle}_{appIndex}.db` | 卸载时全库 wrap；重装时回迁 |
+| DE 数据 | `Hap_{bundle}_{appIndex}.db` | 卸载时血统过滤 wrap；重装时回迁 |
 | CE 数据 | `enc_Hap_{bundle}_{appIndex}.db` | 同 DE，但仅解锁时操作 |
 | 群组数据 | `Group_xxx.db` | **不参与**（密钥随群组不随 appId） |
 
@@ -27,7 +27,7 @@
 
 | 类型 | 过渡态标记 | 回迁判定 |
 | ---- | ---------- | -------- |
-| 主应用 (appIndex=0) | ✅ wrap 全库 | ✅ 事件/自愈回迁 |
+| 主应用 (appIndex=0) | ✅ wrap 血统行 | ✅ 事件/自愈回迁 |
 | 分身 (appIndex=1~100) | ✅ 独立库 wrap | ✅ 独立库回迁 |
 | 群组 | ❌ | ❌ |
 | Native | ❌ | ❌ |
@@ -66,18 +66,18 @@
 
 ## 三、测试用例
 
-### 3.1 卸载事件 —— 全库 Wrap（加 appIdentifier 标记）
+### 3.1 卸载事件 —— 血统过滤 Wrap（加 appIdentifier 标记）
 
 | ID | 场景 | 操作 | 预期 |
 | -- | ---- | ---- | ---- |
-| TC-W01 | 正常卸载 wrap | V1 写 D01~D06 → 卸载（非 keepData） | 全库行 APP_IDENTIFIER 非空；日志 `overlay on N rows`；无错误 |
+| TC-W01 | 正常卸载 wrap | V1 写 D01~D06 → 卸载（非 keepData） | 血统内行（事件 appId）APP_IDENTIFIER 非空；日志 `overlay on N rows`；无错误 |
 | TC-W02 | keepData 卸载 wrap | V1 写 D01~D06 → 卸载（keepData=true） | 同 TC-W01；keepdata cache 记录 appIdentifier |
 | TC-W03 | CE 数据 wrap | V1 写 C01~C02 → 卸载 | DE+CE 两库均 wrap；日志各一条 `overlay` |
 | TC-W04 | CE 未解锁 | V1 写 CE 数据 → 锁屏 → 卸载 | CE 跳过（`CE db key not found`）；DE 正常 |
 | TC-W05 | 事件重投递 | 卸载事件触发两次 | 第二次幂等跳过（已标记行 skip） |
 | TC-W06 | appIdentifier 为空 | 卸载时事件无 appIdentifier | `appIdentifier is empty, skip`；数据保持正常态 |
 | TC-W07 | 多行同 owner | 同 owner 写多条（D01~D06）→ 卸载 | 全部 wrap，每行用同 key 换 AAD |
-| TC-W08 | 历史 owner 行 | 库中混有旧 appId 的行 → 卸载 | 全库 wrap（含历史 owner 行，每行用自身 owner key） |
+| TC-W08 | 历史 owner 行 | 库中混有旧 appId 的行（部分在事件 oldAppIds 内）→ 卸载 | 血统内历史行 wrap（每行用自身 owner key）；oldAppIds 外的行不动 |
 | TC-W09 | 群组数据不受影响 | 有群组数据 → 卸载 | 群组库不 wrap |
 | TC-W10 | 插件参数完整性 | 卸载 wrap → 检查 ExtDbMap | 传 AppIdentifier + asset_accessibility + NewAAD + AAD + Cipher + KeyAlias + UserId（与 B 的 unwrap_data 参数对齐） |
 

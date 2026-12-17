@@ -41,11 +41,11 @@
 |---------|------|----------|---------|----------|----------|------|
 | TASK-1 | schema：APP_IDENTIFIER 列 + V5 版本 + ALTER TABLE | types.rs, table.rs | AC-4.1~4.3 | — | 编译通过 + 新建库含 appIdentifier 列 + 老库 ALTER 成功 | Done（代码完成，待 CI） |
 | TASK-2 | build_aad appIdentifier 条件追加 + CallingInfo/ProcessInfo/BMS FFI 扩展 | common.rs, calling_info.rs, bms_wrapper.cpp | AC-1.1(部分), R-1 | TASK-1 | build_aad 含/不含 appIdentifier 输出正确 + ProcessInfo 携带 appIdentifier | Done（代码完成，待 CI） |
-| TASK-3 | 卸载事件 appIdentifier 叠加（**2026-12-09 语义演进：入口第一时间全库**） | listener.rs, keepdata_cache.rs | AC-2.1~2.4 | TASK-1, TASK-2 | 卸载后全库 DB appIdentifier 非空 + keepdata.cache 含 appIdentifier | Done（代码完成，待 CI） |
+| TASK-3 | 卸载事件 appIdentifier 叠加（**2026-12-15 语义演进：入口第一时间血统过滤**） | listener.rs, keepdata_cache.rs | AC-2.1~2.4 | TASK-1, TASK-2 | 卸载后血统内行 DB appIdentifier 非空 + keepdata.cache 含 appIdentifier | Done（代码完成，待 CI） |
 | TASK-4 | 自愈路径（Database::build() 检测 → 匹配 → WrapData 回迁 → 清空） | database.rs | AC-3.1~3.4 | TASK-1, TASK-2 | 有过渡态时自动回迁 + 无过渡态时零额外操作 + 失败打点继续 | Done（代码完成，待 CI） |
 | TASK-5 | dlopen so + C ABI + IPC 转发 + 在装变更数据迁移（**SA 侧已改走 B 的 upgrade_user_dbs 核心**） | dl_operator/, IPC 命令, 根 BUILD.gn | AC-1.1~1.4 | TASK-1, TASK-2 | BMS 模拟调用 AssetUpdateAppId → 数据迁移成功 + query 以新 APPID 可查 | Done（代码完成，待 CI） |
 | TASK-6 | 测试矩阵（全部 AC 用例） | module_test/, 设备端到端 | 全 AC | TASK-3~5 | VM 全通过 | Todo |
-| TASK-7 | **合并对齐（2026-12-09，依据 spec-merged-draft v4）**：事件链移除/常量统一/B 核心接入/卸载全库语义/R-13 安装回迁 | 多文件（见映射表） | R-1~R-13 | TASK-1~5 | 编译通过 + 各入口语义验证 | Done（代码完成，待 CI） |
+| TASK-7 | **合并对齐（2026-12-09，依据 spec-merged-draft v4）**：事件链移除/常量统一/B 核心接入/卸载血统过滤语义/R-13 安装回迁 | 多文件（见映射表） | R-1~R-13 | TASK-1~5 | 编译通过 + 各入口语义验证 | Done（代码完成，待 CI） |
 
 ## Task 详情
 
@@ -146,7 +146,7 @@
 - [x] 移除 PACKAGE_CHANGED 事件链（8100.json/listener/start_event/old_appid_upgrade/C++ 订阅，终裁：dlopen 唯一在装推送入口）
 - [x] 常量去重：删 `PARAM_NAME_NEW_AAD`，统一 B 命名 `PARAM_NAME_APP_NEW_AAD`
 - [x] dl 入口 SA 侧改走 B 核心 `upgrade_user_dbs`（删 A 版 migrate_appid_data/AppIdMigrationReport/update_app_id_inner）
-- [x] 卸载语义演进：`on_package_removed` 入口**第一时间全库** wrap（每行用自身 owner 的 key，DE+CE）
+- [x] 卸载语义演进：`on_package_removed` 入口**第一时间血统过滤** wrap（每行用自身 owner 的 key，DE+CE；2026-12-15 收紧为血统内行）
 - [x] R-13 新增：PACKAGE_ADDED 安装事件回迁（8100.json + C++ HandlePackageAdded/FFI + start_event 分发 + lib.rs 驱动，复用 migrate_transitional_row）
 - [x] OD-3（R-13 路径）：TransitionalKeyReport 旧 key 记账，DE+CE 双趟跑完才删（CE 未解锁保留）
 - [ ] 编译验证
@@ -166,8 +166,8 @@
 |----|---------|------|
 | VM-1 | AC-1.1~1.2 | 模拟 BMS 调用 AssetUpdateAppId → 走 B 核心 upgrade_user_dbs → 验证 query 新 APPID resolve 原数据 |
 | VM-2 | AC-1.3 | 迁移期间其他应用 query 正常 |
-| VM-3 | 合并 R-5 | 卸载事件（keepData 与否）→ **全库**行（含历史 owner）APP_IDENTIFIER 非空 + AAD 附加（第一时间语义） |
-| VM-4 | 合并 R-5 | 普通卸载 → 全库 wrap 后基线删除照常（IS_PERSISTENT 行存活且带标记） |
+| VM-3 | 合并 R-5 | 卸载事件（keepData 与否）→ **血统内**行（事件 appId + oldAppIds）APP_IDENTIFIER 非空 + AAD 附加（第一时间语义） |
+| VM-4 | 合并 R-5 | 普通卸载 → 血统过滤 wrap 后基线删除照常（IS_PERSISTENT 行存活且带标记） |
 | VM-5 | 合并 AC-4.1~4.3 | **PACKAGE_ADDED 重装**（appid 变化 + appIdentifier 一致）→ 回迁清标记 + OWNER 更新 + 数据 resolve |
 | VM-6 | 合并 AC-4.3 | 重装但 appIdentifier 不一致 → 过渡态保持不动 |
 | VM-7 | 合并 AC-4.5~4.6 | R-13 失败/事件丢失 → 首次访问 build 自愈兜底 → 失败不阻断 |

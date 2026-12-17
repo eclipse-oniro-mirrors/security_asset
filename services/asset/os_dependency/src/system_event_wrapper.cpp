@@ -44,6 +44,7 @@ const char * const OWNER_INFO_SEPARATOR = "_";
 const char * const GROUP_SEPARATOR = ",";
 const char * const KEEP_DATA = "keepData";
 const char * const APP_IDENTIFIER = "appIdentifier";
+const char * const OLD_APP_IDS = "oldAppIds";
 const char * const COMMON_EVENT_UNINSTALLED_DATA_CLEARED = "usual.event.PACKAGE_UNINSTALLED_DATA_CLEARED";
 
 void ParseGroupIds(const std::string &groupIds, std::vector<std::string> &groupIdStrs,
@@ -81,37 +82,37 @@ void HandlePackageRemoved(const OHOS::AAFwk::Want &want, bool isSandBoxApp, OnPa
     }
     std::string owner = appId + OWNER_INFO_SEPARATOR + std::to_string(appIndex);
     ConstAssetBlob ownerBlob = { .size = owner.size(), .data = reinterpret_cast<const uint8_t *>(owner.c_str()) };
-
     std::string bundleName = want.GetBundle();
     ConstAssetBlob bundleNameBlob = { .size = bundleName.size(),
         .data = reinterpret_cast<const uint8_t *>(bundleName.c_str()) };
-
     std::string developerId = want.GetStringParam(DEVELOPER_ID);
-    ConstAssetBlob developerIdBlob = {
-        .size = developerId.size(), .data = reinterpret_cast<const uint8_t *>(developerId.c_str())
-    };
+    ConstAssetBlob developerIdBlob = { .size = developerId.size(),
+        .data = reinterpret_cast<const uint8_t *>(developerId.c_str()) };
     std::string groupIds = want.GetStringParam(GROUP_IDS);
     std::vector<ConstAssetBlob> groupIdBlobs;
     std::vector<std::string> groupIdStrs;
     ConstAssetBlobArray groupIdBlobArray;
     ParseGroupIds(groupIds, groupIdStrs, groupIdBlobs, groupIdBlobArray);
-
+    // oldAppIds is published by BMS as a string array param.
+    std::vector<std::string> oldAppIdStrs = want.GetStringArrayParam(OLD_APP_IDS);
+    std::vector<ConstAssetBlob> oldAppIdBlobs;
+    for (const auto &id : oldAppIdStrs) {
+        oldAppIdBlobs.push_back({ .size = id.size(), .data = reinterpret_cast<const uint8_t *>(id.c_str()) });
+    }
+    ConstAssetBlobArray oldAppIdBlobArray = {
+        .size = static_cast<uint32_t>(oldAppIdBlobs.size()), .blob = oldAppIdBlobs.data() };
+    LOGI("oldAppIds count=%{public}zu", oldAppIdStrs.size());
     bool keepdata = false;
     if (!isSandBoxApp) {
-        // Loose parsing: accept both the bool param and the string form (design R-1);
-        // the sandbox path always goes the baseline logic (spec AC-2).
         keepdata = want.GetBoolParam(KEEP_DATA, false) || want.GetStringParam(KEEP_DATA) == "true";
-        LOGI("Keepdata parsed: %{public}d (bool=%{public}d, str=%{public}s)", keepdata,
-            want.GetBoolParam(KEEP_DATA, false), want.GetStringParam(KEEP_DATA).c_str());
+        LOGI("Keepdata parsed: %{public}d", keepdata);
     }
-
     if (onPackageRemoved != nullptr) {
         ConstAssetBlob appIdentifierBlob = { appIdentifier.size(), (const uint8_t *)appIdentifier.c_str() };
         onPackageRemoved({ userId, appIndex, ownerBlob, developerIdBlob, groupIdBlobArray, bundleNameBlob,
-            appIdentifierBlob, keepdata });
+            appIdentifierBlob, keepdata, oldAppIdBlobArray });
     }
-    LOGI("Receive event: PACKAGE_REMOVED, userId=%{public}d, appId=%{public}s, appIndex=%{public}d", userId,
-        appId.c_str(), appIndex);
+    LOGI("Receive event: PACKAGE_REMOVED, userId=%{public}d, appIndex=%{public}d", userId, appIndex);
 }
 
 void HandleUninstallDataCleared(const OHOS::AAFwk::Want &want, OnUninstallDataCleared onUninstallDataCleared)

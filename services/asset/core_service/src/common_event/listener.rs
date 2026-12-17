@@ -16,6 +16,7 @@
 //! This module is used to subscribe common event and system ability.
 
 use std::{
+    collections::HashSet,
     ffi::{CStr, CString},
     fs::{self, DirEntry},
     os::raw::c_char,
@@ -317,6 +318,20 @@ fn blob_to_vec(blob: &ConstAssetBlob) -> Vec<u8> {
     unsafe { slice::from_raw_parts(blob.data, blob.size as usize).to_vec() }
 }
 
+/// Convert the FFI old-app-id array into a set, tolerating the null pointer
+/// the C++ side passes for an empty list (vector::data, which is invalid
+/// for from_raw_parts even at zero length).
+fn parse_old_app_ids_to_set(array: &ConstAssetBlobArray) -> HashSet<String> {
+    if array.blobs.is_null() || array.size == 0 {
+        return HashSet::new();
+    }
+    unsafe { slice::from_raw_parts(array.blobs, array.size as usize) }
+        .iter()
+        .map(|blob| String::from_utf8_lossy(unsafe {
+            slice::from_raw_parts(blob.data, blob.size as usize) }).to_string())
+        .collect()
+}
+
 /// Retain the critical assets on a keepdata uninstall (PACKAGE_REMOVED with
 /// keepdata=true): record the keepdata marker and skip the baseline deletion
 /// chain (db data, HUKS keys and plugin notification), while the in-memory
@@ -396,10 +411,18 @@ pub(crate) extern "C" fn on_package_removed(package_info: PackageInfoFfi) {
     let app_id = String::from_utf8_lossy(&blob_to_vec(&package_info.owner))
         .strip_suffix(&format!("_{}", package_info.app_index))
         .map(|s| s.to_string()).unwrap_or_default();
+    // Parse the oldAppIds from the event (BMS fills them before publishing:
+    // the wrap covers the current owner plus these historical owners). A set
+    // dedupes the event appId against the oldAppIds and gives O(1)
+    // membership checks in the wrap.
+    let mut app_ids: HashSet<String> = parse_old_app_ids_to_set(&package_info.old_app_ids);
+    // The event appId joins the oldAppIds as the identity lineage: only rows
+    // of these owners are wrapped.
+    app_ids.insert(app_id);
     crate::appid_migration::wrap_db_rows_with_app_identifier(
         package_info.user_id,
         &bundle_name,
-        &app_id,
+        &app_ids,
         package_info.app_index,
         &app_identifier,
     );
