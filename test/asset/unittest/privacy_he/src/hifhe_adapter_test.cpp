@@ -272,7 +272,7 @@ public:
 HWTEST_F(HifheProtocolTest, PsiCompleteWorkflow, TestSize.Level1)
 {
     const PrivacyProtocol protocol{DataSetSize::SIZE_512, ProtocolType::PSI_PROTOCOL};
-    const CallerIdentity identity{20010001, 100};
+    const CallerIdentity identity{100};
     Bytes target;
     ASSERT_EQ(GenPrivacyTarget({Bytes{'q'}, HashAlg::SHA256}, protocol, identity, target), PRIVACY_PROTOCOL_SUCCESS);
     for (const uint8_t key : {static_cast<uint8_t>('q'), static_cast<uint8_t>('z')}) {
@@ -300,7 +300,7 @@ HWTEST_F(HifheProtocolTest, PsiCompleteWorkflow, TestSize.Level1)
 HWTEST_F(HifheProtocolTest, PirCompleteWorkflow, TestSize.Level1)
 {
     const PrivacyProtocol protocol{DataSetSize::SIZE_256, ProtocolType::PIR_PROTOCOL};
-    const CallerIdentity identity{20010001, 100};
+    const CallerIdentity identity{100};
     Bytes target;
     ASSERT_EQ(GenPrivacyTarget({Bytes{'q'}, HashAlg::SHA256}, protocol, identity, target), PRIVACY_PROTOCOL_SUCCESS);
     for (const auto &value : std::vector<Bytes>{{}, {0, 0xFF, 0x45}}) {

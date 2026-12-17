@@ -48,6 +48,7 @@
 
 - `HeSeed` 等秘密对象析构即清零，禁止拷贝逃逸出操作范围
 - HE 句柄（`HifheText`/`HIFHE_HEText`）为操作局部对象，禁止经 IPC 或公开 API 传递；序列化仅限完整操作的密文边界
+- CallerIdentity 只保留 userId 和不透明 keyMaterial，不再携带 UID；身份选择、实例及账户编码在服务侧完成
 - 根密钥材料不出现在协议 API 或 IPC 中；种子派生经 `IHeSeedDeriver` 服务侧注入（见[服务侧模块](../services/privacy-service.md)）
 
 ## 常见问题定位

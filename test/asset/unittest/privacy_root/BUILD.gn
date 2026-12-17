@@ -17,6 +17,8 @@ ohos_unittest("asset_privacy_root_test") {
   module_out_path = "asset/privacy_computation"
   sources = [
     "src/huks_seed_deriver_test.cpp",
+    "src/privacy_identity_resolver_test.cpp",
+    "../../../../services/asset/privacy/src/privacy_identity_resolver.cpp",
     "../../../../services/asset/privacy/src/huks_seed_deriver.cpp",
   ]
   include_dirs = [
@@ -31,6 +33,12 @@ ohos_unittest("asset_privacy_root_test") {
   ]
   external_deps = [
     "huks:libhukssdk",
+    "bundle_framework:appexecfwk_base",
+    "bundle_framework:appexecfwk_core",
+    "samgr:samgr_proxy",
+    "ipc:ipc_single",
+    "c_utils:utils",
+    "os_account:os_account_innerkits",
     "hilog:libhilog",
     "openssl:libcrypto_shared",
     "googletest:gtest_main",
@@ -42,6 +50,7 @@ ohos_unittest("asset_privacy_root_test") {
     "-std=c++17",
     "-Wall",
     "-Wextra",
+    "-Wno-unused-parameter",
     "-Werror",
   ]
   subsystem_name = "security"

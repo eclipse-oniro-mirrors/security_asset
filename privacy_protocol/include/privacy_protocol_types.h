@@ -49,8 +49,9 @@ struct PrivacyProtocol {
 };
 
 struct CallerIdentity {
-    uint32_t uid{0};
     uint32_t userId{0};
+    // Opaque seed derivation input supplied by the integration layer; never serialized into IPC.
+    Bytes keyMaterial{};
 };
 
 struct TargetInput {

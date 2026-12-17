@@ -19,7 +19,6 @@
 #include <atomic>
 #include <dlfcn.h>
 #include <mutex>
-#include <utility>
 
 namespace OHOS::Security::PrivacyComputation {
 namespace {

@@ -158,7 +158,7 @@ HWTEST(PrivacyProtocolErrorTest, CoreRejectsInvalidParametersAndInputs, TestSize
     const ProtocolParams defaults;
     auto invalid = defaults;
     invalid.bitsPerSlot = 0;
-    const CallerIdentity identity{20010001, 100};
+    const CallerIdentity identity{100};
     constexpr auto INVALID = PRIVACY_PROTOCOL_INVALID_ARGUMENT;
     Bytes bytes = SENTINEL;
     const TargetInput target{VALUE, HashAlg::SHA256};

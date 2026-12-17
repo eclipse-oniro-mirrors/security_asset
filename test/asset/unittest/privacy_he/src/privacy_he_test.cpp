@@ -52,26 +52,25 @@ public:
     }
 };
 
-HWTEST_F(PrivacyHeTest, SeedRequiresServiceProviderAndBindsIdentity, TestSize.Level1)
+HWTEST_F(PrivacyHeTest, SeedUsesInjectedMaterial, TestSize.Level1)
 {
     SetHeSeedDeriver(nullptr);
     HeSeed first;
     first.bytes.fill(0x99);
-    EXPECT_EQ(HeKeyDeriver().DeriveKey({1000, 100}, first), PRIVACY_PROTOCOL_HE_ERROR);
+    EXPECT_EQ(HeKeyDeriver().DeriveKey({100, Bytes{1}}, first), PRIVACY_PROTOCOL_HE_ERROR);
     EXPECT_EQ(first.bytes[0], 0x99);
     const auto provider = std::shared_ptr<RecordingSeedDeriver>(new (std::nothrow) RecordingSeedDeriver());
     ASSERT_NE(provider, nullptr);
     SetHeSeedDeriver(provider);
     HeSeed repeated;
     HeSeed other;
-    ASSERT_EQ(HeKeyDeriver().DeriveKey({1000, 100}, first), PRIVACY_PROTOCOL_SUCCESS);
-    ASSERT_EQ(HeKeyDeriver().DeriveKey({1000, 100}, repeated), PRIVACY_PROTOCOL_SUCCESS);
+    ASSERT_EQ(HeKeyDeriver().DeriveKey({100, Bytes{1}}, first), PRIVACY_PROTOCOL_SUCCESS);
+    ASSERT_EQ(HeKeyDeriver().DeriveKey({100, Bytes{1}}, repeated), PRIVACY_PROTOCOL_SUCCESS);
     EXPECT_EQ(first.bytes, repeated.bytes);
-    ASSERT_EQ(HeKeyDeriver().DeriveKey({1001, 100}, other), PRIVACY_PROTOCOL_SUCCESS);
+    ASSERT_EQ(HeKeyDeriver().DeriveKey({101, Bytes{1}}, other), PRIVACY_PROTOCOL_SUCCESS);
+    EXPECT_EQ(first.bytes, other.bytes);
+    ASSERT_EQ(HeKeyDeriver().DeriveKey({101, Bytes{2}}, other), PRIVACY_PROTOCOL_SUCCESS);
     EXPECT_NE(first.bytes, other.bytes);
-    ASSERT_EQ(HeKeyDeriver().DeriveKey({1000, 101}, other), PRIVACY_PROTOCOL_SUCCESS);
-    EXPECT_NE(first.bytes, other.bytes);
-    EXPECT_EQ(provider->lastIdentity.uid, 1000U);
     EXPECT_EQ(provider->lastIdentity.userId, 101U);
 }
 
@@ -87,12 +86,12 @@ HWTEST_F(PrivacyHeTest, FailedOperationsPreserveOutputs, TestSize.Level1)
     HifheText plaintext;
     EXPECT_EQ(adapter.Encode(Slots{}, plaintext), PRIVACY_PROTOCOL_HE_ERROR);
     EXPECT_EQ(output, Bytes({0x99}));
-    EXPECT_EQ(GenPrivacyTarget(TargetInput{Bytes{'a'}, HashAlg::SHA256}, intersection, {1000, 100}, output),
+    EXPECT_EQ(GenPrivacyTarget(TargetInput{Bytes{'a'}, HashAlg::SHA256}, intersection, {100}, output),
               PRIVACY_PROTOCOL_HE_ERROR);
     EXPECT_EQ(output, Bytes({0x99}));
     PrivacySearchResult encrypted{{Bytes{1}}, std::nullopt};
     SearchResult result{true, std::vector<Bytes>{Bytes{0x99}}};
-    EXPECT_EQ(DecryptCiphertext(encrypted.resultCipherText.front(), intersection, {1000, 100}, output),
+    EXPECT_EQ(DecryptCiphertext(encrypted.resultCipherText.front(), intersection, {100}, output),
               PRIVACY_PROTOCOL_HE_ERROR);
     EXPECT_EQ(output, Bytes({0x99}));
     EXPECT_TRUE(result.matchedResult);

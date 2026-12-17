@@ -18,7 +18,6 @@
 #include "privacy_log.h"
 
 #include "sensitive_data_guard.h"
-#include <algorithm>
 #include <limits>
 #include <utility>
 

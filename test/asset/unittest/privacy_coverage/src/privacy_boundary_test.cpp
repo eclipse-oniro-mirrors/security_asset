@@ -510,7 +510,7 @@ HWTEST_F(PrivacyBoundaryTest, EachBatchImportsOnceAndExportsOnlyAfterEvaluation,
                               HashAlg::SHA256, Bytes{0xFF}};
         const std::vector<Element> elements(capacity + 1, element);
         Bytes target;
-        ASSERT_EQ(GenPrivacyTarget({element.elemKey, element.hashAlg}, protocol, {20010001, 100}, target),
+        ASSERT_EQ(GenPrivacyTarget({element.elemKey, element.hashAlg}, protocol, {100}, target),
                   PRIVACY_PROTOCOL_SUCCESS);
         for (bool custom : {false, true}) {
             std::shared_ptr<const SoftHeEngine> engine;
@@ -538,7 +538,7 @@ HWTEST_F(PrivacyBoundaryTest, FailedBatchNeverSerializesIntermediateResults, Tes
     const Element element{Bytes(kDefaultCompareBits / kBitsPerByte, TARGET_BYTE), HashAlg::SHA256,
                           Bytes{0xFF}};
     Bytes target;
-    ASSERT_EQ(GenPrivacyTarget({element.elemKey, element.hashAlg}, protocol, {20010001, 100}, target),
+    ASSERT_EQ(GenPrivacyTarget({element.elemKey, element.hashAlg}, protocol, {100}, target),
               PRIVACY_PROTOCOL_SUCCESS);
     auto engine = std::shared_ptr<const SoftHeEngine>(new (std::nothrow) const SoftHeEngine());
     ASSERT_NE(engine, nullptr);
@@ -568,7 +568,7 @@ HWTEST_F(PrivacyBoundaryTest, FinalExportFailurePreservesOutput, TestSize.Level2
     const Element element{Bytes(kDefaultCompareBits / kBitsPerByte, TARGET_BYTE), HashAlg::SHA256,
                           Bytes{0xFF}};
     Bytes target;
-    ASSERT_EQ(GenPrivacyTarget({element.elemKey, element.hashAlg}, protocol, {20010001, 100}, target),
+    ASSERT_EQ(GenPrivacyTarget({element.elemKey, element.hashAlg}, protocol, {100}, target),
               PRIVACY_PROTOCOL_SUCCESS);
     for (const auto operation : {"SerializeQuery", "Serialize"}) {
         State().calls.clear();
