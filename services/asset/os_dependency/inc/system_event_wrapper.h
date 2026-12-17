@@ -47,6 +47,7 @@ typedef struct {
     ConstAssetBlob bundleName;
     ConstAssetBlob appIdentifier;
     bool keepdata;
+    ConstAssetBlobArray oldAppIds;
 } PackageInfo;
 
 typedef void (*OnPackageRemoved)(PackageInfo);

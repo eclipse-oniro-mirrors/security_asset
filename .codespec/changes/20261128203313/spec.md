@@ -78,8 +78,8 @@
 
 | AC编号 | 验收标准 | 可观察表面 | 类型 | 关联Story |
 |--------|----------|--------------|------|-----------|
-| AC-2.1 | WHEN 卸载事件到达（keepData 与否均含） THEN Asset 对 `Hap_{bundle}_{index}` DE+CE 的**全部行**（含历史 owner 行，每行用自身 owner 的 key）升级为 appIdentifier-AAD 并设过渡态标记（2026-12-09 语义演进：入口全库） | 数据库 appIdentifier 字段非空 | 正常 | US-2 |
-| AC-2.2 | WHEN 卸载（非 keepData 且存在 IS_PERSISTENT 行） THEN 全库 wrap 后基线删除照常执行，IS_PERSISTENT 幸存行保留过渡态标记 | 数据库 appIdentifier 字段非空（仅 persistent 行存活） | 正常 | US-2 |
+| AC-2.1 | WHEN 卸载事件到达（keepData 与否均含） THEN Asset 对 `Hap_{bundle}_{index}` DE+CE 中 **owner 属于身份血统（事件 appId + 事件 oldAppIds）的行**（每行用自身 owner 的 key）升级为 appIdentifier-AAD 并设过渡态标记（2026-12-15 语义演进：入口血统过滤） | 血统内行 appIdentifier 字段非空，血统外行不动 | 正常 | US-2 |
+| AC-2.2 | WHEN 卸载（非 keepData 且存在 IS_PERSISTENT 行） THEN 血统过滤 wrap 后基线删除照常执行，IS_PERSISTENT 幸存行保留过渡态标记 | 数据库 appIdentifier 字段非空（仅 persistent 行存活） | 正常 | US-2 |
 | AC-2.3 | WHEN 升级失败 THEN Asset SA 正常运行，卸载事件处理不中断，打点记录 | hilog 打点 | 异常 | US-2 |
 | AC-2.4 | WHEN keepData 卸载 THEN keepdata.cache 条目同时记录 appIdentifier | keepdata.cache 内容 | 正常 | US-2 |
 
@@ -139,7 +139,7 @@
 |--------|------|----------|----------|-----------|--------|
 | R-1 | 行为 | BMS 通过 dlopen so 调用 Asset 的 APPID 变更接口 | Asset SA 执行：逐个候选 old_appid 获取全部数据（查询限定 OWNER+OWNER_TYPE，无数据即跳过） → 调用闭源模块以 new_appid 的 AAD 重新加密（`PARAM_NAME_AAD` 旧 AAD 解密 + `PARAM_NAME_NEW_AAD` 新 AAD 加密） → 更新 OWNER 字段 → 重建 HUKS 密钥（老删新建） → 清除 appIdentifier（若有） | IPC 接口仅处理场景一（在装变更）；卸载场景走事件驱动；单候选失败不中断其余候选（best-effort） | AC-1.1, AC-1.2 |
 | R-2 | 行为 | dlopen so 接口被 BMS 调用 | so 内部通过 IPC 调用 Asset SA；SA 未启动时自动拉起 | so 导出 C ABI 函数 `AssetUpdateAppId(new_appid, old_appids: *const AssetOldAppIdList, user_id, bundle_name, app_index)`（列表与长度封装为 `AssetOldAppIdList` 结构体）；BMS 传入 new_appid、候选 old_appid 列表、user_id、bundleName、appIndex | AC-1.1 |
-| R-3 | 行为 | 卸载事件（PACKAGE_REMOVED，keepData 与非 keepData 均含） | **入口第一时间对全库升级**：`Hap_{bundle}_{index}` DE+CE 的**全部行**（含历史 owner 的行，每行用自身 owner 的 key 同 key 换 AAD）升级为 appIdentifier-AAD 并设过渡态标记（`build_appid_aad` 显式构造、已标记行幂等跳过）；**DE/CE 逐库升级锁**（R-14）；其余卸载流程不变（keepData 保留 / 基线删除照常）；群组库不涉及。实现于 `appid_migration.rs` 模块 | A |
+| R-3 | 行为 | 卸载事件（PACKAGE_REMOVED，keepData 与非 keepData 均含） | **入口第一时间血统过滤升级**：`Hap_{bundle}_{index}` DE+CE 中 **owner 属于身份血统（事件 appId + 事件 oldAppIds）的行**（每行用自身 owner 的 key 同 key 换 AAD）升级为 appIdentifier-AAD 并设过渡态标记（`build_appid_aad` 显式构造、已标记行幂等跳过；血统外行不动，2026-12-15 语义演进）；**DE/CE 逐库升级锁**（R-14）；其余卸载流程不变（keepData 保留 / 基线删除照常）；群组库不涉及。实现于 `appid_migration.rs` 模块 | A |
 | R-4 | 行为 | 重装/自愈回迁 | appIdentifier 匹配的行**全部回迁**（**不论 appId 是否变化**——安装必须去 appIdentifier 标记，2026-12-09 修正）；不匹配的行放着不动；owner 未变化时新旧 key 同 alias 不做记账删除 | A（修正） |
 | R-5 | 行为 | Database::build() 自愈路径 | 先 COUNT 查询（appIdentifier 非空条数 > 0）→ 仅 > 0 时执行回迁 → 无论成败继续 → 失败时打点 | COUNT 查询为单条 SQL，不影响无过渡态的数据库；不做重试阻断 | AC-3.1~3.4 |
 | R-6 | 行为 | APPID 变更/数据迁移过程 | 仅影响目标应用的数据；其他应用数据隔离不变 | 数据库按 bundleName 索引（Q-12），不同应用不同库 | AC-1.3 |
