@@ -9,6 +9,7 @@
             "dump_level": 1,
             "min_hdi_proxy_version": [],
             "recycle-strategy": "low-memory",
+            "cache-common-event": true,
             "start-on-demand": {
                 "commonevent": [
                     { "name": "usual.event.PACKAGE_REMOVED" },

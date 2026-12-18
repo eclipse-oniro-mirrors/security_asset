@@ -327,6 +327,7 @@ fn parse_old_app_ids_to_set(array: &ConstAssetBlobArray) -> HashSet<String> {
     }
     unsafe { slice::from_raw_parts(array.blobs, array.size as usize) }
         .iter()
+        .filter(|blob| !blob.data.is_null() && blob.size != 0)
         .map(|blob| String::from_utf8_lossy(unsafe {
             slice::from_raw_parts(blob.data, blob.size as usize) }).to_string())
         .collect()
