@@ -21,9 +21,9 @@
 #include "hks_error_code.h"
 #include "hks_param.h"
 #include "privacy_test_state.h"
+#include "securec.h"
 
 #include <algorithm>
-#include <cstring>
 
 using PrivacyServiceMock::Huks;
 
@@ -51,7 +51,9 @@ extern "C" int32_t HksInit(const HksBlob *alias, const HksParamSet *params, HksB
     (void)token;
     ++Huks().inits;
     if (handle != nullptr && handle->data != nullptr) {
-        std::memset(handle->data, 1, handle->size);
+        if (memset_s(handle->data, handle->size, 1, handle->size) != EOK) {
+            return HKS_ERROR_INVALID_ARGUMENT;
+        }
     }
     return Huks().initResult;
 }
@@ -76,7 +78,9 @@ extern "C" int32_t HksFinish(const HksBlob *handle, const HksParamSet *params, c
         return HKS_ERROR_INVALID_ARGUMENT;
     }
     const auto copySize = std::min<size_t>(outData->size, inData->size);
-    std::memcpy(outData->data, inData->data, copySize);
+    if (copySize != 0 && memcpy_s(outData->data, outData->size, inData->data, copySize) != EOK) {
+        return HKS_ERROR_INVALID_ARGUMENT;
+    }
     outData->size = Huks().seedBytes;
     return Huks().finishResult;
 }
