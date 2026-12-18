@@ -12,6 +12,7 @@
 | P4 | 目标一接入：sa_profile/8100.json + start_event.rs + listener.rs | ✅ 已完成 | 真机换签名验证（AC-1）待执行 |
 | P5 | 目标二接入：五接口（query/pre_query/remove/update/add）提取 execute + NotFound 升级重试 | ✅ 已完成（post_query 按决策不接入） | AC-2~AC-5 用例待执行 |
 | P6 | 测试补齐 + .codespec 登记与评审 | 🔶 本工件即登记；测试/评审待执行 | 全量回归通过 |
+| P7 | batch 接入：operation_batch_add/remove/update 三接口 build 后、业务 db 操作前无条件升级（R-12/ADR-16，无报错判断无重试） | ✅ 已完成（代码落地，待门禁编译与 AC-6 用例验证） | AC-6 用例通过；回归未换签名/GroupId 批次行为不变 |
 
 ## 涉及文件（已实施）
 
@@ -35,10 +36,18 @@
 | `services/asset/core_service/src/operations/operation_add.rs` | 修改 |
 | `sa_profile/8100.json` | 修改 |
 
+## 涉及文件（P7 已实施，待门禁编译）
+
+| 文件 | 类型 |
+|------|------|
+| `services/asset/core_service/src/operations/operation_batch_add.rs` | 修改 |
+| `services/asset/core_service/src/operations/operation_batch_remove.rs` | 修改 |
+| `services/asset/core_service/src/operations/operation_batch_update.rs` | 修改 |
+
 ## 遗留事项
 
-1. **门禁编译**：本仓不能独立编译，需 OH 源码树跑多形态编译（重点：C++ `GetBundleInfoV9`/`ERR_OK`/`oldAppIds` 符号、Rust FFI 链接）；
+1. **门禁编译**：本仓不能独立编译，需 OH 源码树跑多形态编译（重点：C++ `GetBundleInfoV9`/`ERR_OK`/`oldAppIds` 符号、Rust FFI 链接、P7 batch 三文件的 `old_appid_upgrade` 引用）；
 2. **单测补充**：`old_appid_upgrade.rs` 的 `#[cfg(test)]`（bundle_name_from_owner_info 解析、门槛排除）；
-3. **真机验证**：按 docs SDD §13 换签名场景验证 AC-1~AC-5，日志 tag `[OLD_APPID_UPGRADE]`；
+3. **真机验证**：按 docs SDD §13 与 test-plan 3.12 换签名场景验证 AC-1~AC-6（batch 用例 TC-BA/BR/BU/BC），日志 tag `[OLD_APPID_UPGRADE]`；
 4. **提交整理**：工作区另存在约 18 个文件的 rustfmt 格式化差异（counter.rs 等，非本变更引入），提交时须与功能改动分离；
 5. **跟进项**：OQ-1 plugin key 统一后同步常量值；OQ-6 on_user_unlocked CE 补偿（backlog）。

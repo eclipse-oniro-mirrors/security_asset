@@ -22,10 +22,11 @@ use asset_db_operator::{
     database::Database,
     types::{column, DbMap, DB_DATA_VERSION},
 };
-use asset_definition::{macros_lib, AssetMap, ErrCode, Result, Tag, Value};
+use asset_definition::{macros_lib, AssetError, AssetMap, ErrCode, Result, Tag, Value};
 use asset_utils::time;
 
 use crate::operations::common::{check_storage_threshold, check_tags_consistency};
+use crate::operations::old_appid_upgrade;
 
 const CONSISTENCY_ATTRS: [Tag; 2] = [Tag::RequireAttrEncrypted, Tag::GroupId];
 
@@ -64,6 +65,12 @@ fn local_batch_add(calling_info: &CallingInfo, attributes_array: &[AssetMap]) ->
         .map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
     let mut db = Database::build(calling_info, db_key)
         .map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))?;
+    // The batch operations upgrade the data of the old app ids unconditionally
+    // before the business runs (no error trigger, the result is ignored): the
+    // insert sees the migrated data, so the duplicated/overwrite semantics
+    // stay correct and no legacy/new row pair is created.
+    let upgrade_err = AssetError::new(ErrCode::NotFound, "batch_add before insert".to_string(), "");
+    let _ = old_appid_upgrade::try_upgrade_old_data(calling_info, attributes, &upgrade_err, "batch_add_by_old_app_id");
     db.insert_batch_datas(&db_map, attributes_array, calling_info)
 }
 

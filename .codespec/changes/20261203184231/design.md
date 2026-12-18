@@ -18,6 +18,7 @@
 
 1. **目标一（事件链路，双路径汇聚）**：CES 发布 PACKAGE_CHANGED → ① SA 常驻：C++ `SystemEventHandler::OnReceiveEvent` → `HandlePackageChanged` → FFI 回调 `listener.rs::on_package_changed_ffi`；② SA 被拉起：`sa_profile/8100.json` 注册 → `start_event.rs::handle_package_changed`。两路均调用 `old_appid_upgrade::upgrade_db_data_on_package_changed(user_id, bundle_name, new_app_id, app_index)`。
 2. **目标二（接口链路）**：五接口 `Err(NotFound)` → `old_appid_upgrade::try_upgrade_old_data` → probe（去 owner 条件）→ 命中 oldAppIds 的其他 owner 数据存在即全库升级（ADR-12 终版，BMS GetBundleInfoV9 判定；复用目标一 `upgrade_single_db`，命中行一次迁完，后续请求不再进入升级路径；去重规则为升级核心内置、两链路通用，R-10/ADR-12）→ 重试 execute。
+3. **目标三（batch 链路，R-12/ADR-16）**：`batch_add/batch_remove/batch_update` 各 local 函数 `Database::build` 之后、业务 db 操作之前**无条件**调用 `try_upgrade_old_data`（首条 attr 为 query，`check_tags_consistency` 保证批内一致），不做报错判断、不重试，升级结果忽略，业务直接在迁移后数据上执行；升级失败照常执行（下次调用按 R-10 删老留新自愈）；build 先行保证 probe 前置条件（库文件已存在，防误建空库）。
 
 ## 模块设计
 
@@ -29,6 +30,7 @@
 | 升级核心 | `core_service/operations/old_appid_upgrade.rs` | `unwrap_data`（升级函数）/ `update_row_in_db`（落盘，两链路共用）/ `try_upgrade_old_data`（目标二入口，probe 命中即全库升级）/ `upgrade_db_data_on_package_changed`+`upgrade_single_db`（目标一入口）/ `has_other_owner_data` / `bundle_name_from_owner_info` | 新增 |
 | 事件接入 | `start_event.rs` + `listener.rs` + `sa_profile/8100.json` | 目标一双路径 | 修改 |
 | 接口接入 | `operation_query/pre_query/remove/update/add.rs` | 提取 execute + NotFound 升级重试 | 修改 |
+| batch 接入 | `operation_batch_add/remove/update.rs` | build 后、db 业务操作前无条件升级（R-12/ADR-16），无报错判断无重试 | 修改 |
 | 常量 | `plugin_interface.rs` | `PARAM_NAME_APP_NEW_AAD: &str = "NewAAD"`（新 key，plugin 侧同版本支持） | 修改 |
 
 ## 关键设计决策（ADR，完整版见 docs SDD §10）
@@ -50,6 +52,7 @@
 | ADR-15 | 并发 add 竞争：实时复查已删除，由 **`db.migrate_row`（DB 层事务内原子查+删/更）** 覆盖——冲突在事务内检测并删旧行 |
 | ADR-14 | 单库升级两阶段：纯分类 + 候选迁移（软删除/去重批量删 `delete_rows_by_ids`）；密钥缓存、plugin **可选**（失败时 AuthType=None 走 HUKS 直连，需认证数据跳过）、per-db 锁 |
 | ADR-13 | 软删除数据不复活：旧 owner 软删除行物理删除；alias 在新 owner 名下为软删除（用户已删）时旧行同样物理删除；新 owner 软删除行保留不动（旧行已删则该 alias 恒查不到） |
+| ADR-16 | batch 三接口调用前无条件升级（build 后、db 操作前调 `try_upgrade_old_data`，结果忽略不重试）：单接口报错触发是耗时约束，batch 无此约束（OQ-5 终决）；probe 前置（库文件已存在）由插入点在 build 后保证，防误建空库；升级失败业务照常，下次调用 R-10 删老留新自愈 |
 
 ## 关键流程（伪代码）
 
@@ -74,6 +77,12 @@ try_upgrade_old_data(calling_info, query, not_found_err, func_name):
               软删除=用户已删，旧行物理删除不迁移复活，ADR-13）
                 Ok → Some(当前 calling_info)（重试用；库内命中数据已整体迁移）
                 Err → Some(旧 owner calling_info)（fallback 重试用）
+
+batch_add/batch_remove/batch_update(calling_info, first_attr, ...):   // R-12/ADR-16
+    build db（业务建库先行，保证 probe 前置条件：库文件已存在，防误建空库）
+    无条件: try_upgrade_old_data(calling_info, first_attr, 占位NotFound, "batch_*_by_old_app_id")
+            // 结果忽略、不重试；门槛与 probe 内置（非 Hap/GroupId 批次/无其他 owner → 跳过）
+    执行原 db 批量操作（直接在迁移后数据上：Duplicated/NotFound/删除计数自动正确）
 ```
 
 ## 性能与安全
@@ -83,4 +92,4 @@ try_upgrade_old_data(calling_info, query, not_found_err, func_name):
 
 ## 测试要点
 
-单测（bundle_name 解析/门槛排除）、模块测试（五接口 NotFound→迁移→重试链路）、真机换签名验证（AC-1~AC-5）、回归（未换签名场景全接口行为不变）。详见 docs SDD §13。
+单测（bundle_name 解析/门槛排除）、模块测试（五接口 NotFound→迁移→重试链路；batch 三接口调用前无条件升级链路）、真机换签名验证（AC-1~AC-6）、回归（未换签名场景全接口行为不变）。详见 docs SDD §13。
