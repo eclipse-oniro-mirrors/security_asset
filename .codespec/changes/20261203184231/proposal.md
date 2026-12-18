@@ -16,6 +16,7 @@
 
 - **目标一**：监听 `usual.event.PACKAGE_CHANGED`，按 `bundleName+appIndex` 索引 DE/CE 库，对库内 owner 命中 `oldAppIds` 的数据行逐行升级。
 - **目标二**：`add/query/pre_query/remove/update` 五接口返回 `NotFound` 时，去掉 owner 条件 probe，命中 oldAppIds 的数据升级后**重试本次请求**。
+- **目标三**：`batch_add/batch_remove/batch_update` 三批量接口调用前无条件升级（batch 无耗时约束，不做报错判断与重试，R-12；OQ-5 终决）。
 
 ## 参考实现
 
@@ -24,7 +25,6 @@
 ## 非目标
 
 - 群组（HapGroup/GroupId 查询）与 Native 调用者不参与；
-- batch_* 批量接口本期不接入（OQ-5）；
 - `on_user_unlocked` 的 CE 补偿升级本期不做（OQ-6，backlog）；
 - 不改 db schema / 密钥派生规则；
 - post_query 不接入（不在接口清单且经查证不可能返回 NotFound）。

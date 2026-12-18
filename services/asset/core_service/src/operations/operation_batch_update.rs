@@ -25,11 +25,12 @@ use asset_db_operator::{
     database::Database, types::{DB_DATA_VERSION, DbMap, column},
 };
 use asset_definition::{
-    macros_lib, AssetMap, ErrCode, Result, Tag,
+    macros_lib, AssetError, AssetMap, ErrCode, Result, Tag,
 };
 use asset_sdk::Value;
 
 use crate::operations::common::check_tags_consistency;
+use crate::operations::old_appid_upgrade;
 
 const QUERY_VALID_ATTRS: [Tag; 1] = [Tag::Alias];
 const UPDATE_OPTIONAL_ATTRS: [Tag; 1] = [Tag::Secret];
@@ -93,6 +94,12 @@ fn local_batch_update(
         macros_lib::hisysevent::function!()))?;
     let mut db = Database::build(calling_info, db_key).map_err(|e| macros_lib::track_error!(e,
         macros_lib::hisysevent::function!()))?;
+    // The batch operations upgrade the data of the old app ids unconditionally
+    // before the business runs (no error trigger, the result is ignored): the
+    // update sees the migrated data, so no per-item NotFound is produced.
+    let upgrade_err = AssetError::new(ErrCode::NotFound, "batch_update before update".to_string(), "");
+    let _ = old_appid_upgrade::try_upgrade_old_data(calling_info, attributes, &upgrade_err,
+        "batch_update_by_old_app_id");
     db.update_batch_datas(&db_map, attributes_array, attributes_to_update_array, calling_info)
         .map_err(|e| macros_lib::track_error!(e, macros_lib::hisysevent::function!()))
 }

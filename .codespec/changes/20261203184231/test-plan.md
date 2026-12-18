@@ -1,7 +1,7 @@
 # 老 AppId 数据升级 —— 测试计划
 
 > 变更 ID: 20261203184231
-> 覆盖代码：`old_appid_upgrade.rs` + 五接口（query/add/pre_query/remove/update）+ 事件链路
+> 覆盖代码：`old_appid_upgrade.rs` + 五接口（query/add/pre_query/remove/update）+ batch 三接口（batch_add/batch_remove/batch_update，R-12）+ 事件链路
 > 测试类型：模块级功能测试 + 真机集成验证
 > 前提：应用换签名（appId 变化）场景，BundleManager `GetBundleInfoV9` 返回 `oldAppIds`
 
@@ -248,6 +248,18 @@ Asset 数据按密钥属性维度分类，升级时每种组合的密钥派生�
 | TC-T02 | report_op_result（完成时） | 事件路径 `on_package_changed_upgrade`；兜底路径 `{func}_upgrade`；含耗时 |
 | TC-T03 | BMS 失败上报               | ErrCode::BmsError                                                            |
 
+### 3.12 batch 接口（R-12：调用前无条件升级，无报错判断无重试）
+
+| ID     | 场景                     | 操作                                                           | 预期                                                                                          |
+| ------ | ------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| TC-BA01 | batch_add 同 alias 旧数据 | V1 写 D01~D03 → 覆盖 V2 → V2 batch_add 含同 alias（事件未触发） | 调用即升级（无需 NotFound 前置）→ 同 alias 项按 Duplicated/Overwrite 返回，新 alias 项插入成功，无新旧行并存 |
+| TC-BA02 | batch_add 无旧数据       | 全新 V2 batch_add                                              | probe 跳过（无其他 owner 数据），行为不变                                                    |
+| TC-BR01 | batch_remove 旧数据      | V2 batch_remove D05~D07（事件未触发）                          | 调用即升级 → 删除成功（count 覆盖全部 alias，对调用者透明）                                  |
+| TC-BU01 | batch_update 旧数据      | V2 batch_update D06/D08 新 secret（事件未触发）                | 调用即升级 → 无 NotFound 项，更新成功                                                         |
+| TC-BU02 | batch_update 混入真不存在项 | V2 batch_update [D06, 不存在 alias]                        | 调用即升级 → D06 项成功，不存在项仍 NotFound（保持原语义）                                   |
+| TC-BC01 | GroupId 批次不触发       | V2 batch_* 带 GroupId                                          | 门槛拦截（Hap 且无 GroupId 条件不满足），不升级                                              |
+| TC-BC02 | 升级失败自愈             | mock BMS 失败 → V2 batch_add 同 alias → 恢复 BMS → 再次调用    | 首次业务照常执行（可能新旧行并存）→ 再次调用 probe 命中旧行 → R-10 删老留新，库内仅保留新行   |
+
 ---
 
 ## 四、回归项
@@ -257,7 +269,7 @@ Asset 数据按密钥属性维度分类，升级时每种组合的密钥派生�
 | 未换签名应用            | 全接口行为不变，不触发升级       |
 | 群组数据                | 群组读写不受升级影响             |
 | Native 调用者           | 不触发升级                       |
-| batch_add/remove/update | 不接入（本期范围外）             |
+| batch_add/remove/update | 接入（R-12 调用前无条件升级）；未换签名场景行为不变，仅 probe 一次 distinct Owner 查询开销 |
 | post_query              | 不接入                           |
 | 多用户                  | 各用户数据目录独立，升级互不影响 |
 

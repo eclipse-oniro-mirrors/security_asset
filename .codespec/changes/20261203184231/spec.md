@@ -16,6 +16,7 @@
 | R-8 | 升级函数参照 2775 `unwrap_data`；落盘统一为按行更新 `update_row_in_db`（语义同 2775 `update_migrated_data`，两链路共用）；新 aad 参数以 `PARAM_NAME_APP_NEW_AAD`（值 `"NewAAD"`，plugin 侧同版本支持该新 key）承载（OQ-1 已决） |
 | R-9 | post_query 不在目标接口清单内且经查证不可能返回 `NotFound`（`CryptoManager::remove` 返回 `()`），**不接入**，代码零改动 |
 | R-11 | 单库升级遍历结构（ADR-14）：owner 分类一次完成（不满足条件的行不进入迁移循环），迁移行仅做 alias 级判断；密钥对按 owner-属性组缓存、plugin 单次加载；快照未命中后实时复查 `(new_owner, alias)` 占用（防并发 add 同键双行，ADR-15） |
+| R-12 | `batch_add/batch_remove/batch_update` 三批量接口统一接入（OQ-5 终决：单接口仅报错触发是出于耗时约束，batch 无此约束）：各 local 函数 `Database::build` 之后、业务 db 操作之前**无条件**调用 `try_upgrade_old_data`（query 取首条 attr，`check_tags_consistency` 保证批内一致；func_name `batch_{add/remove/update}_by_old_app_id`），**不做报错判断、不重试**，升级结果忽略、业务直接在迁移后数据上执行（add 的 Duplicated/Overwrite、update 的逐项 NotFound、remove 的删除计数均自动正确）；升级失败照常执行业务（batch_add 可能新旧行并存，下次调用 probe 命中旧行 → 按 R-10 删老留新自愈）；内部门槛（非 Hap/GroupId 批次/probe 无其他 owner）不满足则静默跳过；probe 前置条件（库文件已存在，防误建空库）由插入点位于 build 之后保证 |
 | R-10 | **通用去重与软删除规则（升级核心内置，两链路共用，不区分触发形式）**：全库升级中若新 owner 下已存在同 (alias, owner_type) 的旧行，删除旧行（**删老留新**，收集 ID 后 `delete_rows_by_ids` 批量删）；多个历史 appId 共享同 (alias, owner_type) 时仅保留首个迁移行；**软删除 = 用户已删，不得迁移复活**：旧 owner 软删除行物理删除；alias 在新 owner 名下为软删除时旧行同样物理删除；**新 owner 的软删除行保留不动**（升级不清理不迁移，旧行已删则该 alias 恒查不到，ADR-13） |
 
 ## 验收标准（AC）
@@ -25,6 +26,7 @@
 - AC-3：`remove/update/pre_query/add` 旧数据：首次 NotFound → 自动迁移 → 升级后重试本次请求（remove/update 本次即成功；pre_query 返回 challenge；add 插入成功）；
 - AC-4：库内非当前 owner 数据均被升级（含多个历史 appId 的数据）；新 owner 下已存在同 alias 的旧行按重复处理删除（删老留新），新数据保留；
 - AC-5：升级中途失败（plugin/HUKS 失败）：数据保持原状，接口按 ADR-6 用旧 owner 身份重试一次，仍失败则返回原错误，无半写状态（按行事务）。
+- AC-6：换签名后新身份调 `batch_remove/batch_update` 旧 alias：无需先 NotFound，调用即升级 → 删除/更新成功（对调用者透明）；`batch_add` 含同 alias 旧数据：调用即升级 → 按既有 Duplicated/Overwrite 冲突语义处理，无新旧行并存；无旧数据时 probe 跳过、行为与开销不变；升级失败时业务照常执行返回原语义，数据无损，下次调用自愈。
 
 ## 边界与约束
 
@@ -34,5 +36,5 @@
 | Native 调用者 | 不参与（无 appId 变化语义） |
 | 克隆应用（appIndex 1~100） | GetBundleInfoV9 按 bundleName 查主记录，oldAppIds 一致；库按 appIndex 独立处理 |
 | CE 设备未解锁 | `get_db_key` 失败跳过 CE 仅记日志（本期不做解锁后补偿，OQ-6 backlog） |
-| batch_* 批量接口 | 本期不接入（OQ-5） |
+| batch_* 批量接口 | 已接入（R-12）：`Database::build` 后、业务 db 操作前无条件升级，三接口统一，不做报错判断与重试（OQ-5 终决） |
 | 敏感信息 | 日志不打 secret/authToken/密文内容，仅打 owner（appId 形态）、长度、错误码 |

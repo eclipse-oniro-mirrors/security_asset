@@ -23,13 +23,14 @@ use asset_db_operator::{
     types::{DbMap, column},
 };
 use asset_definition::{
-    AssetMap, Result, SyncStatus, Tag, Value, macros_lib,
+    AssetError, AssetMap, ErrCode, Result, SyncStatus, Tag, Value, macros_lib,
 };
 use asset_log::logi;
 use asset_sdk::Extension;
 use asset_utils::time;
 
 use crate::operations::common::check_tags_consistency;
+use crate::operations::old_appid_upgrade;
 
 const OPTIONAL_ATTRS: [Tag; 3] = [Tag::RequireAttrEncrypted, Tag::GroupId, Tag::Alias];
 const CONSISTENCY_ATTRS: [Tag; 2] = [
@@ -61,6 +62,12 @@ fn local_batch_remove(attributes_array: &[AssetMap], calling_info: &CallingInfo)
         macros_lib::hisysevent::function!()))?;
     let mut db = Database::build(calling_info, db_key).map_err(|e| macros_lib::track_error!(e,
         macros_lib::hisysevent::function!()))?;
+    // The batch operations upgrade the data of the old app ids unconditionally
+    // before the business runs (no error trigger, the result is ignored): the
+    // deletion sees the migrated data of the current owner.
+    let upgrade_err = AssetError::new(ErrCode::NotFound, "batch_remove before delete".to_string(), "");
+    let _ = old_appid_upgrade::try_upgrade_old_data(calling_info, attributes, &upgrade_err,
+        "batch_remove_by_old_app_id");
     let mut condition = DbMap::new();
     add_calling_info(calling_info, &mut condition);
     check_system_permission(attributes)?;
