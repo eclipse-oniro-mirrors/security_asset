@@ -76,11 +76,6 @@ class OutputBuffer final {
 public:
     explicit OutputBuffer(uint32_t capacity) : storage_(capacity, SENTINEL), buffer_{storage_.data(), capacity} {}
 
-    Bytes Written() const
-    {
-        return Bytes(storage_.begin(), storage_.begin() + buffer_.size);
-    }
-
     bool Intact() const
     {
         return std::all_of(storage_.begin(), storage_.end(), [](uint8_t value) { return value == SENTINEL; });
@@ -335,22 +330,20 @@ HWTEST_F(PrivacySaTest, GenTargetRejectsInsufficientOutputCapacity, TestSize.Lev
 }
 
 /**
- * @tc.name: GenTargetWritesDeterministicResult
- * @tc.desc: Encode the same target into the caller storage and report the used length.
+ * @tc.name: GenTargetWritesResultIntoCallerStorage
+ * @tc.desc: Encode the target into the caller storage and report the used length. HE encryption is randomized,
+ *           so two encryptions of the same element are not byte-identical and must not be compared.
  * @tc.type: FUNC
  */
-HWTEST_F(PrivacySaTest, GenTargetWritesDeterministicResult, TestSize.Level1)
+HWTEST_F(PrivacySaTest, GenTargetWritesResultIntoCallerStorage, TestSize.Level1)
 {
     const auto element = ElementData();
     auto request = TargetRequest(element);
-    OutputBuffer first(MAX_TARGET_RESULT_BYTES);
-    OutputBuffer second(MAX_TARGET_RESULT_BYTES);
-    ASSERT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &first.buffer_), PRIVACY_PROTOCOL_SUCCESS);
-    ASSERT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &second.buffer_), PRIVACY_PROTOCOL_SUCCESS);
-    EXPECT_GT(first.buffer_.size, 0U);
-    EXPECT_LE(first.buffer_.size, MAX_TARGET_RESULT_BYTES);
-    EXPECT_EQ(first.buffer_.size, second.buffer_.size);
-    EXPECT_EQ(first.Written(), second.Written());
+    OutputBuffer output(MAX_TARGET_RESULT_BYTES);
+    ASSERT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer_), PRIVACY_PROTOCOL_SUCCESS);
+    EXPECT_GT(output.buffer_.size, 0U);
+    EXPECT_LE(output.buffer_.size, MAX_TARGET_RESULT_BYTES);
+    EXPECT_FALSE(output.Intact());
 }
 
 /**
