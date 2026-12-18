@@ -87,6 +87,7 @@ group("asset_bin_test") {
         "test/asset/unittest/privacy_protocol:asset_privacy_protocol_test",
         "test/asset/unittest/privacy_he:asset_privacy_he_test",
         "test/asset/unittest/privacy_root:asset_privacy_root_test",
+        "test/asset/unittest/privacy_service:asset_privacy_service_test",
       ]
     } else if (!asset_privacy_he_supported) {
       deps += [ "test/asset/unittest/privacy_unavailable:asset_privacy_backend_unavailable_test" ]
