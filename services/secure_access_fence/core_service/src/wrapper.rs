@@ -273,6 +273,14 @@ pub fn get_policy_auth_status(
 
     if let Some(Value::NumberList(statuses)) = result.get(POLICY_AUTH_STATUS_KEYS.auth_statuses) {
         logi!("[get_policy_auth_status] auth_statuses_len={}", statuses.len());
+        if statuses.len() != permissions.len() {
+            loge!(
+                "[get_policy_auth_status] length mismatch, permissions_len={}, auth_statuses_len={}",
+                permissions.len(),
+                statuses.len()
+            );
+            return saf_definition::ErrCode::InvalidArrayLen as i32;
+        }
         auth_statuses.extend(statuses.iter().cloned());
     } else {
         loge!("[get_policy_auth_status] auth_statuses not found in result params");

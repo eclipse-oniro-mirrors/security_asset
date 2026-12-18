@@ -409,6 +409,11 @@ int32_t PermissionManager::GetPolicyAuthStatus(const std::vector<std::string> &p
 
     LOGI("get_policy_auth_status success, rustPolicyStatuses size = %{public}zu",
         rustPolicyStatuses.size());
+    if (rustPolicyStatuses.size() != permissions.size()) {
+        LOGE("GetPolicyAuthStatus size mismatch, permissions=%{public}zu, policyStatuses=%{public}zu",
+            permissions.size(), rustPolicyStatuses.size());
+        return SAF_ERR_INVALID_ARRAY_LEN;
+    }
     for (const auto &rustPolicyStatus : rustPolicyStatuses) {
         LOGI("GetPolicyAuthStatus : rustPolicyStatus = %{public}d", rustPolicyStatus);
         policyStatuses.push_back(rustPolicyStatus);
@@ -439,6 +444,11 @@ int32_t PermissionManager::MergePermissionResults(const std::vector<PermissionIn
     PermissionQueryResult &permissionQueryResult, const std::vector<int32_t> &policyStatuses)
 {
     permissionQueryResult.permissionResults.clear();
+    if (policyStatuses.size() != permissionInfos.size()) {
+        LOGE("MergePermissionResults size mismatch, permissionInfos=%{public}zu, policyStatuses=%{public}zu",
+            permissionInfos.size(), policyStatuses.size());
+        return SAF_ERR_INVALID_ARRAY_LEN;
+    }
     bool needDialog = false;
     for (size_t i = 0; i < permissionInfos.size(); ++i) {
         PermissionInfo info = {};
