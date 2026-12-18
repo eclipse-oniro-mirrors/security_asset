@@ -218,7 +218,7 @@ HWTEST_F(PrivacySaTest, GenTargetRejectsMissingPointers, TestSize.Level2)
     const auto element = ElementData();
     auto request = TargetRequest(element);
     OutputBuffer output(MAX_TARGET_RESULT_BYTES);
-    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, nullptr, &output.buffer), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
+    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, nullptr, &output.buffer_), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, nullptr), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     PrivacyBuffer missing{nullptr, MAX_TARGET_RESULT_BYTES};
     EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &missing), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
@@ -245,7 +245,7 @@ HWTEST_F(PrivacySaTest, GenTargetRejectsOutOfRangeContract, TestSize.Level2)
     };
     for (const auto &request : requests) {
         PrivacyServiceMock::ResetMocks();
-        EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
+        EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer_), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
         EXPECT_EQ(PrivacyServiceMock::Platform().bundleQueries, 0U);
     }
     EXPECT_TRUE(output.Intact());
@@ -260,12 +260,12 @@ HWTEST_F(PrivacySaTest, GenTargetRejectsMalformedElement, TestSize.Level2)
 {
     OutputBuffer output(MAX_TARGET_RESULT_BYTES);
     PrivacyTargetRequest nullElement{{SIZE_512_VALUE, PSI_VALUE}, SHA256_ALG, {nullptr, ELEMENT_BYTES}};
-    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &nullElement, &output.buffer), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
+    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &nullElement, &output.buffer_), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     EXPECT_EQ(PrivacyServiceMock::Platform().bundleQueries, 0U);
 
     PrivacyServiceMock::ResetMocks();
     PrivacyTargetRequest emptyElement{{SIZE_512_VALUE, PSI_VALUE}, SHA256_ALG, {nullptr, 0}};
-    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &emptyElement, &output.buffer), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
+    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &emptyElement, &output.buffer_), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     EXPECT_EQ(PrivacyServiceMock::Platform().bundleQueries, 1U);
     EXPECT_EQ(PrivacyServiceMock::Huks().exists, 1U);
     EXPECT_TRUE(output.Intact());
@@ -282,13 +282,13 @@ HWTEST_F(PrivacySaTest, GenTargetPropagatesIdentityFailures, TestSize.Level2)
     auto request = TargetRequest(element);
     OutputBuffer output(MAX_TARGET_RESULT_BYTES);
     PrivacyServiceMock::Platform().managerUnavailable = true;
-    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer), PRIVACY_PROTOCOL_INTERNAL_ERROR);
+    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer_), PRIVACY_PROTOCOL_INTERNAL_ERROR);
     EXPECT_EQ(PrivacyServiceMock::Huks().exists, 0U);
 
     PrivacyServiceMock::ResetMocks();
     PrivacyServiceMock::Platform().appIdentifier.clear();
     PrivacyServiceMock::Platform().appId.clear();
-    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
+    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer_), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     EXPECT_EQ(PrivacyServiceMock::Huks().exists, 0U);
     EXPECT_TRUE(output.Intact());
 }
@@ -304,17 +304,17 @@ HWTEST_F(PrivacySaTest, GenTargetAppliesCreateIfMissingRootPolicy, TestSize.Leve
     auto request = TargetRequest(element);
     OutputBuffer output(MAX_TARGET_RESULT_BYTES);
     PrivacyServiceMock::Huks().existResult = HKS_ERROR_NO_PERMISSION;
-    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer), PRIVACY_PROTOCOL_CRYPTO_ERROR);
+    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer_), PRIVACY_PROTOCOL_CRYPTO_ERROR);
     EXPECT_EQ(PrivacyServiceMock::Huks().exists, 1U);
     EXPECT_EQ(PrivacyServiceMock::Huks().generates, 0U);
     EXPECT_TRUE(output.Intact());
 
     PrivacyServiceMock::ResetMocks();
     PrivacyServiceMock::Huks().existResult = HKS_ERROR_NOT_EXIST;
-    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer), PRIVACY_PROTOCOL_SUCCESS);
+    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer_), PRIVACY_PROTOCOL_SUCCESS);
     EXPECT_EQ(PrivacyServiceMock::Huks().exists, 1U);
     EXPECT_EQ(PrivacyServiceMock::Huks().generates, 1U);
-    EXPECT_GT(output.buffer.size, 0U);
+    EXPECT_GT(output.buffer_.size, 0U);
     EXPECT_FALSE(output.Intact());
 }
 
@@ -328,8 +328,8 @@ HWTEST_F(PrivacySaTest, GenTargetRejectsInsufficientOutputCapacity, TestSize.Lev
     const auto element = ElementData();
     auto request = TargetRequest(element);
     OutputBuffer output(1);
-    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer), PRIVACY_PROTOCOL_CODEC_ERROR);
-    EXPECT_EQ(output.buffer.size, 1U);
+    EXPECT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &output.buffer_), PRIVACY_PROTOCOL_CODEC_ERROR);
+    EXPECT_EQ(output.buffer_.size, 1U);
     EXPECT_TRUE(output.Intact());
     EXPECT_EQ(PrivacyServiceMock::Huks().exists, 1U);
 }
@@ -345,11 +345,11 @@ HWTEST_F(PrivacySaTest, GenTargetWritesDeterministicResult, TestSize.Level1)
     auto request = TargetRequest(element);
     OutputBuffer first(MAX_TARGET_RESULT_BYTES);
     OutputBuffer second(MAX_TARGET_RESULT_BYTES);
-    ASSERT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &first.buffer), PRIVACY_PROTOCOL_SUCCESS);
-    ASSERT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &second.buffer), PRIVACY_PROTOCOL_SUCCESS);
-    EXPECT_GT(first.buffer.size, 0U);
-    EXPECT_LE(first.buffer.size, MAX_TARGET_RESULT_BYTES);
-    EXPECT_EQ(first.buffer.size, second.buffer.size);
+    ASSERT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &first.buffer_), PRIVACY_PROTOCOL_SUCCESS);
+    ASSERT_EQ(AssetGenPrivacyTarget(CALLER_UID, &request, &second.buffer_), PRIVACY_PROTOCOL_SUCCESS);
+    EXPECT_GT(first.buffer_.size, 0U);
+    EXPECT_LE(first.buffer_.size, MAX_TARGET_RESULT_BYTES);
+    EXPECT_EQ(first.buffer_.size, second.buffer_.size);
     EXPECT_EQ(first.Written(), second.Written());
 }
 
@@ -363,7 +363,7 @@ HWTEST_F(PrivacySaTest, DecryptRejectsInvalidBuffers, TestSize.Level2)
     const Bytes ciphertext{ELEMENT_BYTE};
     auto request = DecryptRequest(ciphertext);
     OutputBuffer output(MAX_DECRYPT_RESULT_BYTES);
-    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, nullptr, &output.buffer), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
+    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, nullptr, &output.buffer_), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &request, nullptr), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     PrivacyBuffer missing{nullptr, MAX_DECRYPT_RESULT_BYTES};
     EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &request, &missing), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
@@ -383,18 +383,18 @@ HWTEST_F(PrivacySaTest, DecryptRejectsMalformedCiphertextAndProtocol, TestSize.L
     OutputBuffer output(MAX_DECRYPT_RESULT_BYTES);
     auto empty = DecryptRequest(ciphertext);
     empty.ciphertext.size = 0;
-    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &empty, &output.buffer), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
+    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &empty, &output.buffer_), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     auto nullElement = DecryptRequest(ciphertext);
     nullElement.ciphertext.data = nullptr;
-    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &nullElement, &output.buffer),
+    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &nullElement, &output.buffer_),
               PRIVACY_PROTOCOL_INVALID_ARGUMENT);
 
     auto badSize = DecryptRequest(ciphertext, 3);
-    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &badSize, &output.buffer), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
+    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &badSize, &output.buffer_), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     auto badType = DecryptRequest(ciphertext, SIZE_512_VALUE, 2);
-    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &badType, &output.buffer), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
+    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &badType, &output.buffer_), PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     auto unsupported = DecryptRequest(ciphertext, SIZE_512_VALUE, 1);
-    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &unsupported, &output.buffer),
+    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &unsupported, &output.buffer_),
               PRIVACY_PROTOCOL_INVALID_ARGUMENT);
     EXPECT_TRUE(output.Intact());
 }
@@ -410,12 +410,12 @@ HWTEST_F(PrivacySaTest, DecryptPropagatesIdentityAndRootKeyFailures, TestSize.Le
     auto request = DecryptRequest(ciphertext);
     OutputBuffer output(MAX_DECRYPT_RESULT_BYTES);
     PrivacyServiceMock::Platform().accountStatus = -1;
-    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &request, &output.buffer), PRIVACY_PROTOCOL_INTERNAL_ERROR);
+    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &request, &output.buffer_), PRIVACY_PROTOCOL_INTERNAL_ERROR);
     EXPECT_EQ(PrivacyServiceMock::Huks().exists, 0U);
 
     PrivacyServiceMock::ResetMocks();
     PrivacyServiceMock::Huks().existResult = HKS_ERROR_NOT_EXIST;
-    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &request, &output.buffer), PRIVACY_PROTOCOL_CRYPTO_ERROR);
+    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &request, &output.buffer_), PRIVACY_PROTOCOL_CRYPTO_ERROR);
     EXPECT_EQ(PrivacyServiceMock::Huks().exists, 1U);
     EXPECT_EQ(PrivacyServiceMock::Huks().generates, 0U);
     EXPECT_TRUE(output.Intact());
@@ -431,8 +431,8 @@ HWTEST_F(PrivacySaTest, DecryptRejectsTamperedCiphertext, TestSize.Level2)
     const Bytes tampered{ELEMENT_BYTE};
     auto request = DecryptRequest(tampered);
     OutputBuffer output(MAX_DECRYPT_RESULT_BYTES);
-    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &request, &output.buffer), PRIVACY_PROTOCOL_CRYPTO_ERROR);
-    EXPECT_EQ(output.buffer.size, MAX_DECRYPT_RESULT_BYTES);
+    EXPECT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &request, &output.buffer_), PRIVACY_PROTOCOL_CRYPTO_ERROR);
+    EXPECT_EQ(output.buffer_.size, MAX_DECRYPT_RESULT_BYTES);
     EXPECT_TRUE(output.Intact());
 }
 
@@ -446,8 +446,8 @@ HWTEST_F(PrivacySaTest, DecryptRoundTripsGeneratedBatch, TestSize.Level1)
     const auto element = ElementData();
     auto targetRequest = TargetRequest(element);
     OutputBuffer target(MAX_TARGET_RESULT_BYTES);
-    ASSERT_EQ(AssetGenPrivacyTarget(CALLER_UID, &targetRequest, &target.buffer), PRIVACY_PROTOCOL_SUCCESS);
-    const Bytes privacyTarget(target.storage_.begin(), target.storage_.begin() + target.buffer.size);
+    ASSERT_EQ(AssetGenPrivacyTarget(CALLER_UID, &targetRequest, &target.buffer_), PRIVACY_PROTOCOL_SUCCESS);
+    const Bytes privacyTarget(target.storage_.begin(), target.storage_.begin() + target.buffer_.size);
 
     const OHOS::Security::PrivacyComputation::PrivacyProtocol protocol{
         DataSetSize::SIZE_512, ProtocolType::PSI_PROTOCOL};
@@ -458,9 +458,9 @@ HWTEST_F(PrivacySaTest, DecryptRoundTripsGeneratedBatch, TestSize.Level1)
 
     OutputBuffer plaintext(MAX_DECRYPT_RESULT_BYTES);
     auto decryptRequest = DecryptRequest(search.resultCipherText.front());
-    ASSERT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &decryptRequest, &plaintext.buffer),
+    ASSERT_EQ(AssetDecryptPrivacyCiphertext(CALLER_UID, &decryptRequest, &plaintext.buffer_),
               PRIVACY_PROTOCOL_SUCCESS);
-    EXPECT_EQ(plaintext.buffer.size, MAX_DECRYPT_RESULT_BYTES);
+    EXPECT_EQ(plaintext.buffer_.size, MAX_DECRYPT_RESULT_BYTES);
     EXPECT_FALSE(plaintext.Intact());
 }
 } // namespace
