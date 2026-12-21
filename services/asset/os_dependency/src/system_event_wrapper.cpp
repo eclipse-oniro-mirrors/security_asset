@@ -108,7 +108,8 @@ void HandlePackageRemoved(const OHOS::AAFwk::Want &want, bool isSandBoxApp, OnPa
         LOGI("Keepdata parsed: %{public}d", keepdata);
     }
     if (onPackageRemoved != nullptr) {
-        ConstAssetBlob appIdentifierBlob = { appIdentifier.size(), (const uint8_t *)appIdentifier.c_str() };
+        ConstAssetBlob appIdentifierBlob = { .size = appIdentifier.size(),
+            .data = reinterpret_cast<const uint8_t *>(appIdentifier.c_str()) };
         onPackageRemoved({ userId, appIndex, ownerBlob, developerIdBlob, groupIdBlobArray, bundleNameBlob,
             appIdentifierBlob, keepdata, oldAppIdBlobArray });
     }
