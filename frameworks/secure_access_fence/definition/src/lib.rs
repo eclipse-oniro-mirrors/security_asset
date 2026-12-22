@@ -481,6 +481,20 @@ pub enum ExecuteType {
     Delayed = 2,
 }
 
+impl ExecuteType {
+    /// Parses the IPC / disk wire value into an `ExecuteType`.
+    /// The discriminants are derived from the enum itself so IPC deserialization,
+    /// disk record parsing and the NAPI-side `static_cast` share one source of
+    /// truth; `None` means the value is not a valid execute type.
+    pub fn from_wire_value(value: i32) -> Option<Self> {
+        match value {
+            x if x == Self::Instant as i32 => Some(Self::Instant),
+            x if x == Self::Delayed as i32 => Some(Self::Delayed),
+            _ => None,
+        }
+    }
+}
+
 /// Task identity info structure.
 #[derive(Debug, Clone)]
 pub struct TaskIdentityInfo {

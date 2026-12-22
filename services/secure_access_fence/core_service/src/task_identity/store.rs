@@ -26,7 +26,7 @@ use saf_log::{loge, logi, logw};
 use crate::ticket_operation::constant_time_eq;
 
 use super::constants::{
-    VEC_CAPACITY, MAX_FILES_PER_CALLER, MAX_INITIAL_CHALLENGES_PER_CALLER, MS_PER_SEC,
+    VEC_CAPACITY, MAX_FILES_PER_CALLER, MAX_INITIAL_CHALLENGES_PER_CALLER,
 };
 use super::storage_backend::{create_storage, StorageBackend};
 
@@ -41,8 +41,9 @@ pub struct TaskIdentityRecord {
     pub allowable_duration: i32,
 }
 
-// (caller uid, taskId)
-type StoreKey = (String, String);
+// (caller uid, taskId). u32 caller keeps lookups allocation-free; only inserts
+// allocate the owned taskId.
+type StoreKey = (u32, String);
 
 pub struct ChallengeEntry {
     pub challenge: String,
@@ -56,7 +57,7 @@ struct TaskIdentityStoreInner {
     challenges: Vec<(StoreKey, ChallengeEntry)>,
     // Initial-wakeup challenges keyed by caller only (multiple entries may coexist).
     // Unlike `challenges`, these are reusable and never consumed on read.
-    initial_challenges: Vec<(String, ChallengeEntry)>,
+    initial_challenges: Vec<(u32, ChallengeEntry)>,
 }
 
 impl TaskIdentityStoreInner {
@@ -70,12 +71,12 @@ impl TaskIdentityStoreInner {
 
     // ==================== tasks (LRU Vec) ====================
 
-    fn tasks_find(&self, key: &StoreKey) -> Option<usize> {
-        self.tasks.iter().position(|(k, _)| k == key)
+    fn tasks_find(&self, caller: u32, task_id: &str) -> Option<usize> {
+        self.tasks.iter().position(|(k, _)| k.0 == caller && k.1 == task_id)
     }
 
-    fn tasks_get(&mut self, key: &StoreKey) -> Option<&TaskIdentityRecord> {
-        if let Some(idx) = self.tasks_find(key) {
+    fn tasks_get(&mut self, caller: u32, task_id: &str) -> Option<&TaskIdentityRecord> {
+        if let Some(idx) = self.tasks_find(caller, task_id) {
             let item = self.tasks.remove(idx);
             self.tasks.push(item);
             self.tasks.last().map(|(_, v)| v)
@@ -84,40 +85,44 @@ impl TaskIdentityStoreInner {
         }
     }
 
-    fn tasks_put(&mut self, key: StoreKey, value: TaskIdentityRecord) {
-        if let Some(idx) = self.tasks_find(&key) {
-            self.tasks.remove(idx);
-        } else if self.tasks.len() >= VEC_CAPACITY {
+    fn tasks_put(&mut self, caller: u32, task_id: &str, value: TaskIdentityRecord) {
+        if let Some(idx) = self.tasks_find(caller, task_id) {
+            // Replace in place: reuse the owned key (no re-allocation on regenerate).
+            let (key, _) = self.tasks.remove(idx);
+            self.tasks.push((key, value));
+            return;
+        }
+        if self.tasks.len() >= VEC_CAPACITY {
             self.tasks.remove(0);
         }
-        self.tasks.push((key, value));
+        self.tasks.push(((caller, task_id.to_string()), value));
     }
 
-    fn tasks_remove(&mut self, key: &StoreKey) {
-        if let Some(idx) = self.tasks_find(key) {
+    fn tasks_remove(&mut self, caller: u32, task_id: &str) {
+        if let Some(idx) = self.tasks_find(caller, task_id) {
             self.tasks.remove(idx);
         }
     }
 
-    fn tasks_contains(&self, key: &StoreKey) -> bool {
-        self.tasks_find(key).is_some()
+    fn tasks_contains(&self, caller: u32, task_id: &str) -> bool {
+        self.tasks_find(caller, task_id).is_some()
     }
 
     // ==================== challenges (FIFO Vec, consume on read) ====================
 
-    fn challenges_find(&self, key: &StoreKey) -> Option<usize> {
-        self.challenges.iter().position(|(k, _)| k == key)
+    fn challenges_find(&self, caller: u32, task_id: &str) -> Option<usize> {
+        self.challenges.iter().position(|(k, _)| k.0 == caller && k.1 == task_id)
     }
 
-    fn challenges_put(&mut self, key: StoreKey, value: ChallengeEntry) {
+    fn challenges_put(&mut self, caller: u32, task_id: &str, value: ChallengeEntry) {
         if self.challenges.len() >= VEC_CAPACITY {
             self.challenges.remove(0);
         }
-        self.challenges.push((key, value));
+        self.challenges.push(((caller, task_id.to_string()), value));
     }
 
-    fn challenges_take(&mut self, key: &StoreKey) -> Option<ChallengeEntry> {
-        if let Some(idx) = self.challenges_find(key) {
+    fn challenges_take(&mut self, caller: u32, task_id: &str) -> Option<ChallengeEntry> {
+        if let Some(idx) = self.challenges_find(caller, task_id) {
             Some(self.challenges.remove(idx).1)
         } else {
             None
@@ -126,16 +131,16 @@ impl TaskIdentityStoreInner {
 
     // ==================== initial challenges (reusable, keyed by caller) ====================
 
-    fn initial_challenges_prune_expired(&mut self, caller: &str, now_boot_ms: u64) {
+    fn initial_challenges_prune_expired(&mut self, caller: u32, now_boot_ms: u64) {
         self.initial_challenges.retain(|(c, entry)| {
-            c.as_str() != caller ||
+            *c != caller ||
                 !super::storage_backend::is_challenge_expired(entry.created_boot_ms, now_boot_ms)
         });
     }
 
-    fn initial_challenges_contains(&self, caller: &str, challenge: &str) -> Result<bool> {
+    fn initial_challenges_contains(&self, caller: u32, challenge: &str) -> Result<bool> {
         for (c, entry) in &self.initial_challenges {
-            if c.as_str() == caller &&
+            if *c == caller &&
                 constant_time_eq(entry.challenge.as_bytes(), challenge.as_bytes())? {
                 return Ok(true);
             }
@@ -143,17 +148,17 @@ impl TaskIdentityStoreInner {
         Ok(false)
     }
 
-    fn initial_challenges_put(&mut self, caller: &str, entry: ChallengeEntry) {
-        while self.initial_challenges.iter().filter(|(c, _)| c.as_str() == caller).count()
+    fn initial_challenges_put(&mut self, caller: u32, entry: ChallengeEntry) {
+        while self.initial_challenges.iter().filter(|(c, _)| *c == caller).count()
             >= MAX_INITIAL_CHALLENGES_PER_CALLER {
-            match self.initial_challenges.iter().position(|(c, _)| c.as_str() == caller) {
+            match self.initial_challenges.iter().position(|(c, _)| *c == caller) {
                 Some(idx) => {
                     self.initial_challenges.remove(idx);
                 },
                 None => break,
             }
         }
-        self.initial_challenges.push((caller.to_string(), entry));
+        self.initial_challenges.push((caller, entry));
     }
 }
 
@@ -168,16 +173,6 @@ impl TaskIdentityStore {
         Self {
             inner: Mutex::new(TaskIdentityStoreInner::new()),
             storage,
-        }
-    }
-
-    fn now_sec() -> Result<u64> {
-        match saf_utils::system_time_in_millis() {
-            Ok(ms) => Ok(ms / MS_PER_SEC),
-            Err(e) => {
-                logw!("[TaskIdentityStore] get system time failed: {}", e.msg);
-                macros_lib::log_throw_error!(ErrCode::GeneralError, "get system time failed")
-            }
         }
     }
 
@@ -221,8 +216,7 @@ impl TaskIdentityStore {
         self.storage.write_challenge_file(os_account_id, caller, task_id, &entry)?;
         {
             let mut inner = self.lock_inner()?;
-            let key = (caller.to_string(), task_id.to_string());
-            inner.challenges_put(key, entry);
+            inner.challenges_put(caller, task_id, entry);
         }
         logi!("[TaskIdentityStore] challenge inserted for caller={}, task_id={}", caller, task_id.len());
         Ok(())
@@ -240,9 +234,12 @@ impl TaskIdentityStore {
         let now_boot_ms = Self::now_boot_ms();
         {
             let mut inner = self.lock_inner()?;
-            let key = (caller.to_string(), task_id.to_string());
-            if let Some(entry) = inner.challenges_take(&key) {
-                let _ = self.storage.delete_challenge_file(os_account_id, caller, task_id);
+            if let Some(entry) = inner.challenges_take(caller, task_id) {
+                if let Err(e) = self.storage.delete_challenge_file(os_account_id, caller, task_id) {
+                    // Memory entry consumed while the disk file lingers — keep the
+                    // gap observable; the leftover is bounded by expiry cleanup.
+                    logw!("[TaskIdentityStore] remove challenge file after memory consume failed, err={}", e.code);
+                }
                 if super::storage_backend::is_challenge_expired(entry.created_boot_ms, now_boot_ms) {
                     logw!("[TaskIdentityStore] challenge memory expired for caller={}, task_id={}", caller, task_id);
                     return macros_lib::log_throw_error!(ErrCode::TaskIdentityNotFound,
@@ -252,8 +249,9 @@ impl TaskIdentityStore {
                 return Ok(entry.challenge);
             }
         }
-        if let Some((challenge, created_boot_ms)) = self.storage.read_challenge_file(os_account_id, caller, task_id) {
-            let _ = self.storage.delete_challenge_file(os_account_id, caller, task_id);
+        // Disk fallback: read + delete atomically under the file lock so two
+        // concurrent lookups cannot both consume the same challenge file.
+        if let Some((challenge, created_boot_ms)) = self.storage.take_challenge_file(os_account_id, caller, task_id) {
             if super::storage_backend::is_challenge_expired(created_boot_ms, now_boot_ms) {
                 logw!("[TaskIdentityStore] challenge expired on disk for caller={}, task_id={}", caller, task_id);
                 return macros_lib::log_throw_error!(ErrCode::TaskIdentityNotFound,
@@ -294,9 +292,8 @@ impl TaskIdentityStore {
         self.storage.write_challenge_file(os_account_id, caller, file_stem, &entry)?;
         {
             let mut inner = self.lock_inner()?;
-            let caller_key = caller.to_string();
-            inner.initial_challenges_prune_expired(&caller_key, created_boot_ms);
-            inner.initial_challenges_put(&caller_key, entry);
+            inner.initial_challenges_prune_expired(caller, created_boot_ms);
+            inner.initial_challenges_put(caller, entry);
         }
         logi!("[TaskIdentityStore] initial challenge inserted for caller={}", caller);
         Ok(())
@@ -313,11 +310,10 @@ impl TaskIdentityStore {
     ) -> Result<()> {
         record_os_account_id(os_account_id);
         let now_boot_ms = Self::now_boot_ms();
-        let caller_key = caller.to_string();
         {
             let mut inner = self.lock_inner()?;
-            inner.initial_challenges_prune_expired(&caller_key, now_boot_ms);
-            if inner.initial_challenges_contains(&caller_key, challenge)? {
+            inner.initial_challenges_prune_expired(caller, now_boot_ms);
+            if inner.initial_challenges_contains(caller, challenge)? {
                 logi!("[TaskIdentityStore] initial challenge found in memory for caller={}", caller);
                 return Ok(());
             }
@@ -335,9 +331,9 @@ impl TaskIdentityStore {
                     "initial challenge mismatched");
             }
             let mut inner = self.lock_inner()?;
-            inner.initial_challenges_prune_expired(&caller_key, now_boot_ms);
-            if !inner.initial_challenges_contains(&caller_key, challenge)? {
-                inner.initial_challenges_put(&caller_key, ChallengeEntry {
+            inner.initial_challenges_prune_expired(caller, now_boot_ms);
+            if !inner.initial_challenges_contains(caller, challenge)? {
+                inner.initial_challenges_put(caller, ChallengeEntry {
                     challenge: stored,
                     created_boot_ms,
                 });
@@ -372,8 +368,7 @@ impl TaskIdentityStore {
         self.storage.write_record_file(os_account_id, caller, task_id, &record)?;
         {
             let mut inner = self.lock_inner()?;
-            let key = (caller.to_string(), task_id.to_string());
-            inner.tasks_put(key, record);
+            inner.tasks_put(caller, task_id, record);
         }
         logi!("[TaskIdentityStore] task entry inserted for caller={}, task_id len={}", caller, task_id.len());
         Ok(())
@@ -385,11 +380,10 @@ impl TaskIdentityStore {
             Ok(g) => g,
             Err(_) => return,
         };
-        let key = (caller.to_string(), task_id.to_string());
-        if inner.tasks_contains(&key) {
+        if inner.tasks_contains(caller, task_id) {
             return;
         }
-        inner.tasks_put(key, record);
+        inner.tasks_put(caller, task_id, record);
     }
 
     /// Retrieves a task record by (caller, task_id).
@@ -406,8 +400,7 @@ impl TaskIdentityStore {
         }
         {
             let mut inner = self.lock_inner()?;
-            let key = (caller.to_string(), task_id.to_string());
-            if let Some(record) = inner.tasks_get(&key) {
+            if let Some(record) = inner.tasks_get(caller, task_id) {
                 logi!("[TaskIdentityStore] record found in memory for caller={}", caller);
                 return Ok(record.clone());
             }
@@ -441,8 +434,7 @@ impl TaskIdentityStore {
         }
         {
             let mut inner = self.lock_inner()?;
-            let key = (caller.to_string(), task_id.to_string());
-            inner.tasks_remove(&key);
+            inner.tasks_remove(caller, task_id);
         }
         self.storage.delete_record_file(os_account_id, caller, task_id)?;
         Ok(())
@@ -482,7 +474,7 @@ impl TaskIdentityStore {
     /// Scans all files under taskAttributes/{caller}/, deletes expired .json (tasks) and .challenge files.
     /// Intended for async background cleanup at SA startup.
     pub fn cleanup_disk_files(&self, os_account_id: i32) {
-        let now_sec = match Self::now_sec() {
+        let now_sec = match super::now_epoch_sec() {
             Ok(s) => s,
             Err(e) => {
                 logw!("[TaskIdentityStore] cleanup_disk_files: get time failed, skipping: {}", e.msg);

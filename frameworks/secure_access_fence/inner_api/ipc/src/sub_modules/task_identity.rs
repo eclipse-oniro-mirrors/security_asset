@@ -28,10 +28,9 @@ pub fn deserialize_task_identity_info(parcel: &mut MsgParcel) -> Result<TaskIden
     let task_id = parcel.read_string16().map_err(ipc_err_handle)?;
     let task_expire_time = parcel.read::<i32>().map_err(ipc_err_handle)?;
     let execute_type_val = parcel.read::<u32>().map_err(ipc_err_handle)?;
-    let execute_type = match execute_type_val {
-        1 => ExecuteType::Instant,
-        2 => ExecuteType::Delayed,
-        _ => return macros_lib::log_throw_error!(
+    let execute_type = match ExecuteType::from_wire_value(execute_type_val as i32) {
+        Some(t) => t,
+        None => return macros_lib::log_throw_error!(
             ErrCode::InvalidArgument,
             "[FATAL][IPC]Invalid execute type: {}",
             execute_type_val

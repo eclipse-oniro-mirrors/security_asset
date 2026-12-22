@@ -49,6 +49,9 @@ pub trait StorageBackend: Send + Sync {
         entry: &ChallengeEntry,
     ) -> Result<()>;
     fn read_challenge_file(&self, os_account_id: i32, caller: u32, task_id: &str) -> Option<(String, u64)>;
+    /// Reads and deletes a challenge file atomically under the per-file lock
+    /// (consume-on-read for the one-time-use pending challenge).
+    fn take_challenge_file(&self, os_account_id: i32, caller: u32, task_id: &str) -> Option<(String, u64)>;
     fn delete_challenge_file(&self, os_account_id: i32, caller: u32, task_id: &str) -> Result<()>;
     fn count_caller_files(&self, os_account_id: i32, caller: u32) -> Result<usize>;
     fn cleanup_disk_expired(&self, os_account_id: i32, expire_threshold_sec: i64, now_boot_ms: u64);
@@ -89,7 +92,9 @@ fn delete_file_with_lock(file_path: &std::path::Path) {
     let fp = file_path.to_string_lossy().to_string();
     let lock = get_file_lock(&fp);
     let _guard = lock.lock().unwrap_or_else(|e| { logw!("[TaskIdentityStore] file lock poisoned"); e.into_inner() });
-    let _ = std::fs::remove_file(file_path);
+    if let Err(e) = std::fs::remove_file(file_path) {
+        logw!("[TaskIdentityStore] cleanup remove file failed, err={}", e);
+    }
 }
 
 // ======================== Path helpers ========================
@@ -120,7 +125,11 @@ fn ensure_task_dir_exists(os_account_id: i32, caller: u32) -> Result<()> {
                 "Failed to set task identity dir permissions: {}", e)
         })?;
         if let Some(parent) = path.parent() {
-            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(DIR_MODE));
+            if let Err(e) = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(DIR_MODE)) {
+                // Best-effort: the parent may pre-exist with its own ownership; keep the
+                // write path usable, but make the hardening gap observable.
+                logw!("[TaskIdentityStore] set parent dir permissions failed, err={}", e);
+            }
         }
     }
     Ok(())
@@ -163,11 +172,7 @@ fn deserialize_record(json: &str) -> Option<TaskIdentityRecord> {
         .ok().and_then(|s| s.trim_matches('"').parse::<i64>().ok())?;
     let execute_type_val = get_compact_json_value(&attr_parsed, super::TaskIdentityKeys::EXECUTE_TYPE)
         .ok().and_then(|s| s.trim_matches('"').parse::<i32>().ok())?;
-    let execute_type = match execute_type_val {
-        1 => ExecuteType::Instant,
-        2 => ExecuteType::Delayed,
-        _ => return None,
-    };
+    let execute_type = ExecuteType::from_wire_value(execute_type_val)?;
     let allow_screen_lock_execution = get_compact_json_value(&attr_parsed, super::TaskIdentityKeys::ALLOW_SCREEN_LOCK_EXECUTION)
         .ok().and_then(|s| s.trim_matches('"').parse::<bool>().ok()).unwrap_or(false);
     let allowable_duration = get_compact_json_value(&attr_parsed, super::TaskIdentityKeys::ALLOWABLE_DURATION)
@@ -288,7 +293,30 @@ impl StorageBackend for DiskStorage {
 
     fn read_challenge_file(&self, os_account_id: i32, caller: u32, task_id: &str) -> Option<(String, u64)> {
         let file_path = get_challenge_file_path(os_account_id, caller, task_id);
-        let content = fs::read_to_string(file_path).ok()?;
+        let lock = get_file_lock(&file_path);
+        let _guard = lock
+            .lock().unwrap_or_else(|e| { logw!("[TaskIdentityStore] file lock poisoned"); e.into_inner() });
+        let content = fs::read_to_string(&file_path).ok()?;
+        let parsed = JsonValue::from_text(content).ok()?;
+        let challenge = get_compact_json_value(&parsed, super::TaskIdentityKeys::CHALLENGE).ok()?;
+        let created_boot_ms = get_compact_json_value(&parsed, super::TaskIdentityKeys::CREATE_TIME)
+            .ok().and_then(|s| s.trim_matches('"').parse::<u64>().ok()).unwrap_or(0);
+        Some((challenge, created_boot_ms))
+    }
+
+    fn take_challenge_file(&self, os_account_id: i32, caller: u32, task_id: &str) -> Option<(String, u64)> {
+        let file_path = get_challenge_file_path(os_account_id, caller, task_id);
+        let lock = get_file_lock(&file_path);
+        let _guard = lock
+            .lock().unwrap_or_else(|e| { logw!("[TaskIdentityStore] file lock poisoned"); e.into_inner() });
+        let content = fs::read_to_string(&file_path).ok()?;
+        // Consume under the same lock so concurrent readers cannot both succeed
+        // (one-time-use challenge semantics at the disk layer).
+        if let Err(e) = fs::remove_file(&file_path) {
+            // The challenge is logically consumed; a leftover file stays observable
+            // here and is bounded by the 10-minute expiry cleanup.
+            logw!("[TaskIdentityStore] remove challenge file failed after take, err={}", e);
+        }
         let parsed = JsonValue::from_text(content).ok()?;
         let challenge = get_compact_json_value(&parsed, super::TaskIdentityKeys::CHALLENGE).ok()?;
         let created_boot_ms = get_compact_json_value(&parsed, super::TaskIdentityKeys::CREATE_TIME)
@@ -409,6 +437,7 @@ impl StorageBackend for MockStorage {
     fn write_challenge_file(&self, _os_account_id: i32, _caller: u32, _task_id: &str,
         _entry: &ChallengeEntry) -> Result<()> { Ok(()) }
     fn read_challenge_file(&self, _os_account_id: i32, _caller: u32, _task_id: &str) -> Option<(String, u64)> { None }
+    fn take_challenge_file(&self, _os_account_id: i32, _caller: u32, _task_id: &str) -> Option<(String, u64)> { None }
     fn delete_challenge_file(&self, _os_account_id: i32, _caller: u32, _task_id: &str) -> Result<()> { Ok(()) }
     fn count_caller_files(&self, _os_account_id: i32, _caller: u32) -> Result<usize> { Ok(0) }
     fn cleanup_disk_expired(&self, _os_account_id: i32, _expire_threshold_sec: i64, _now_boot_ms: u64) {}

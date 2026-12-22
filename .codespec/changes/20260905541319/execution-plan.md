@@ -53,6 +53,7 @@
 | security_asset | 任务身份模块 | `services/secure_access_fence/core_service/src/task_identity/store.rs` | 新增 | LRU 内存缓存 + StorageBackend 委托 |
 | security_asset | 任务身份模块 | `services/secure_access_fence/core_service/src/task_identity/storage_backend.rs` | 新增 | StorageBackend trait + DiskStorage + MockStorage |
 | security_asset | 任务身份模块 | `services/secure_access_fence/core_service/src/task_identity/validator.rs` | 新增 | 参数/路径/边界校验（authToken≤4096、revoke 1~100、路径穿越） |
+| security_asset | 定义（Rust） | `frameworks/secure_access_fence/definition/src/lib.rs` | 修改 | ExecuteType 枚举及任务身份类型（TASK-6 增加 from_wire_value 判别值解析） |
 | security_asset | CXX 桥 | `services/secure_access_fence/core_service/src/wrapper.rs` | 修改 | cxx_verify_task_identity、get_atl_permission_policy、get_os_account_id（经 build.rs 生成绑定） |
 | security_asset | CXX 桥（源） | `services/secure_access_fence/core_service/src/cxx/inc/iam_verify_wrapper.h` | 新增 | IAM 桥前向声明（生成源：CXX bridge fn 声明） |
 | security_asset | CXX 桥（源） | `services/secure_access_fence/core_service/src/cxx/src/iam_verify_wrapper.cpp` | 新增 | `UserAccessCtrlClient::VerifyAuthToken` 同步封装（10s 超时） |
@@ -134,6 +135,7 @@
 | TASK-3 | 任务凭证存储（磁盘+LRU+撤销幂等） | `task_identity/store.rs`、`storage_backend.rs` | AC-4.1,4.3,4.4,3.2 | TASK-1 | 磁盘/LRU/撤销/重生成/过期清理单测通过 | Rust 单测 | Done |
 | TASK-4 | 锁屏豁免判定 + 任务有效性检索 | `permission_manager.cpp`、`wrapper.rs`、`plugin_interface.rs`、`saf_agent_fence.*` | AC-2.1~2.4,3.3 | TASK-2, TASK-3 | 豁免矩阵遍历 + RetrieveAuthTokenByTaskId 25 用例通过 | HWTEST_F + 集成 | Done |
 | TASK-5 | verifyTicket 链上任务校验消费 | `lib.rs`（verify_ticket_impl 插入） | AC-3.1~3.5 | TASK-2, TASK-3 | verifyTicket 携带 taskIdentity 校验/消费端到端通过 | 集成/XTS | Done |
+| TASK-6 | TaskIdentity 模块检视意见修复（7 项质量加固） | `task_identity/{mod,store,storage_backend,constants}.rs`、`sub_modules/task_identity.rs`、`definition/src/lib.rs` | 不新增 AC（既有 AC 交付代码加固） | TASK-2, TASK-3 | 7 项检视意见落地；编译+既有回归通过 | `hb build secure_access_fence` + 既有单测回归 | Done |
 
 ## Task 详情
 
@@ -760,6 +762,134 @@
 | Code Quality | 消费幂等、锁屏一致性 |
 | Verification | 一次性失效端到端证据 |
 
+---
+
+### TASK-6: TaskIdentity 模块检视意见修复（质量加固）
+
+| 字段 | 内容 |
+|------|------|
+| 任务目标 | 落地 TaskIdentity 模块代码检视 7 项意见：①时间获取收敛 ②executeType 魔法数字消除 ③identity/challenge 常数时间比较 ④过期删除失败日志 ⑤challenge 文件读锁一致性与磁盘消费原子化 ⑥父目录权限失败日志 ⑦LRU 查找零堆分配 |
+| AC 映射 | 不新增 AC；属 AC-1.1~1.7 / AC-3.1~3.5 / AC-4.1~4.4 交付代码的质量加固（对外行为不变；⑤增强 STATE-2 磁盘层一次性消费原子性） |
+| 前置依赖 | TASK-2、TASK-3（task_identity 模块已合入） |
+| 非目标 | 接口/存储格式/错误码变更；新增测试文件（以既有回归用例守护，本机不可编译） |
+| 完成判据 | 7 项意见全部落地；编译通过；既有单测回归通过 |
+| 停止条件 | 本机（Windows）无法编译 unix-only 依赖仓（AGENTS.md 仓级约束），编译/回归证据以构建机为准 |
+| Design 状态/不变量 | INV-2/INV-4 加固：磁盘 challenge 读取与删除合并为同锁 `take_challenge_file`，并发读取仅一方成功 |
+
+**状态所有权和生命周期**
+
+| Design Ref | 状态 | Owner | Key / Index | 创建 | 读取/更新 | 清理触发 | 生命周期不变量 |
+|------------|------|-------|-------------|------|-----------|----------|----------------|
+| STATE-2（磁盘加固） | 待认证挑战值磁盘消费原子性 | `task_identity/storage_backend.rs` | challenge 文件路径 | `write_challenge_file` | `take_challenge_file`（读+删同锁） | 消费/超时清理 | INV-4：并发两次 `get_challenge` 磁盘回源仅一方取到 |
+
+**任务间接口（Produces / Consumes）**
+
+| Direction | Contract | Provider / Consumer | Dependency | Compatibility Constraint |
+|-----------|----------|---------------------|------------|--------------------------|
+| Produces | `ExecuteType::from_wire_value(i32) -> Option<ExecuteType>`（判别值从枚举派生） | `sub_modules/task_identity.rs`、`storage_backend.rs` | 消除两处 1/2 硬编码 | 判别值与 IDL/NAPI/C++ 侧 static_cast 同源 |
+| Produces | `now_epoch_sec() -> Result<u64>`（task_identity 模块内） | `compute_task_expire_sec` / `fetch_record_and_verify` / `cleanup_disk_files` | 三处内联取时收敛 | 与原 `millis()/1000` 语义一致（CLOCK_REALTIME 秒） |
+| Consumes | 既有 `constant_time_eq`（ticket_operation） | `check_task_identity_match` | 常数时间比较 | 与模块内 challenge 比对既有惯例一致 |
+
+**Read-only Context**
+
+| 路径 | 读取目的 |
+|------|----------|
+| `ticket_operation/mod.rs:124`（constant_time_eq） | FFI 常数时间比较契约（长度不等返回 false） |
+| `frameworks/secure_access_fence/utils/src/time.rs:73`（system_time_in_seconds） | 统一取时入口 |
+| `napi_common.cpp:295`（static_cast<ExecuteType>） | NAPI 侧枚举值同源惯例 |
+
+**Files**
+
+| 操作 | 文件 | 说明 |
+|------|------|------|
+| Modify | `frameworks/secure_access_fence/definition/src/lib.rs` | ExecuteType::from_wire_value |
+| Modify | `services/secure_access_fence/core_service/src/task_identity/mod.rs` | ①③④ + taskExpireSec 单次计算 |
+| Modify | `services/secure_access_fence/core_service/src/task_identity/store.rs` | ①⑦ + take_challenge_file 接入 |
+| Modify | `services/secure_access_fence/core_service/src/task_identity/storage_backend.rs` | ②⑤⑥ |
+| Modify | `services/secure_access_fence/core_service/src/task_identity/constants.rs` | 移除重构后无引用的 MS_PER_SEC（①的机械后果） |
+| Modify | `frameworks/secure_access_fence/inner_api/ipc/src/sub_modules/task_identity.rs` | ② |
+
+**禁止修改文件**
+
+| 文件/路径 | 原因 |
+|-----------|------|
+| `permission_manager.cpp`、`lib.rs`、`wrapper.rs` | 归 TASK-4/TASK-5，本次检视意见不涉及 |
+| `.idl` 生成物 | 线上格式未变 |
+
+**Spec References**
+
+- AC / Rules: `AC-1.2`, `AC-1.3`, `AC-3.2`, `AC-4.3`（涉及路径的行为不变约束）
+- Anchors: `spec.md#规则定义`
+
+**Design References**
+
+- IDs / Anchors: `ADR-1`（双 challenge HMAC）、`ADR-4`（存储）、`INV-2`, `INV-4`, `INV-6`
+
+**Required Rules**
+
+| Rule ID | Must / Must Not |
+|---------|-----------------|
+| OH-ARCH-ERROR-LOG | 新增日志只含错误码/路径长度类非敏感信息，不打 identity/challenge 值 |
+| OH-ARCH-IPC-SAF | 磁盘 challenge 消费原子化不改变 10 分钟超时与一次性语义 |
+
+**Steps**
+
+- [x] 核对 7 项检视意见对应代码位置与行为影响（会话内已逐条判定）
+- [x] 按意见逐项修改 5 个文件
+- [x] 自查 diff 未越界（无行为变更：错误码/返回值/存储格式不变）
+- [x] 回填 Actual Result 与偏差（编译/回归证据待构建机）
+
+**Reference Pattern**
+
+| 参考实现 | 复用约定 | 偏差及理由 |
+|----------|----------|------------|
+| `ticket_operation/mod.rs:124`（constant_time_eq） | check_task_identity_match 复用同一 FFI | 无 |
+| `read_record_file`（storage_backend.rs，取锁+读） | read_challenge_file 对齐同构 | take_challenge_file 额外合并删除（消费语义） |
+
+**Anti-Fake Completion**
+
+| Check | Required Evidence |
+|-------|-------------------|
+| AC closed | 既有 AC 行为不变（不新增 AC）；编译+回归通过 |
+| Scope respected | diff 仅 TASK-6 Files 声明的 5 个文件 |
+| State lifecycle complete | STATE-2 磁盘消费原子性说明（并发仅一方成功） |
+| Interface contract matched | from_wire_value 判别值与 IDL/NAPI 同源 |
+| Relevant verification | 既有 task_identity 单测回归 |
+
+**Verification**
+
+| 证据类型 | 命令/路径 | Expected Result | Actual Result |
+|----------|-----------|-----------------|---------------|
+| 单文件检视 | 本会话逐 diff 复核 | 无行为变更、无未使用导入 | PASS：diff 复核完成（2026-12-21） |
+| 编译 | `hb build secure_access_fence`（构建机） | 编译通过 | 待构建机（本机 Windows 无 OHOS 源码树与 unix sysroot，见偏差表） |
+| 回归 | 既有 `cargo test task_identity*` + `HWTEST_F`（构建机） | 全通过 | 待构建机（同上） |
+
+**后续微调（2026-12-22）**
+
+> TASK-6 交付后的检视跟进（并入同一提交）：①`take_challenge_file` 删除失败记 logw（"已消费但残留"边界可观测，残留受 10 分钟过期清理约束）；②`delete_file_with_lock` 与 `get_challenge` 内存命中分支两处同型 `let _ =` 对齐记日志；③`tasks_put` 替换路径复用已拥有 key（重生成同 taskId 场景零分配）。行为不变；`StoreKey=(u32,String)` 维持——拥有型全局单例缓存必须持有数据，`&str` 仅作方法参数（已实现）。
+
+**Handoff Summary**
+
+| 项 | 内容 |
+|----|------|
+| 任务描述 | TASK-6：检视意见 7 项修复 |
+| 允许修改 | TASK-6 Files 列出的 5 个文件 |
+| 允许新建 | 无 |
+| 只读参考 | constant_time_eq、system_time_in_seconds、napi_common.cpp |
+| Spec 引用 | `AC-1.2,1.3,3.2,4.3` / `spec.md#规则定义` |
+| Design 引用 | `ADR-1,4` / `INV-2,4,6` |
+| 执行步骤 | 本 Task Card 的 `Steps` |
+| 验证命令 | `hb build secure_access_fence` / 期望: PASS |
+| 完成规则 | 编译/回归证据以构建机为准，回填后方可关闭偏差 |
+
+**Review Handoff**
+
+| Reviewer | Input |
+|----------|-------|
+| Spec Compliance | 行为不变声明核对（错误码/存储格式/超时语义） |
+| Code Quality | 7 项修复 diff、锁与原子性、敏感信息不落日志 |
+| Verification | 本机不可编译的约束说明 + 构建机证据状态 |
+
 ## 代码范围映射
 
 > Plan 审批时填写计划范围；实现后如实回填实际范围和 Commit。实际范围含代码文件 → 归档必须三份 Approved Review Evidence。
@@ -772,6 +902,7 @@
 | TASK-4 | `permission_manager.*`、`wrapper.rs`、`plugin_interface.rs` | `permission_manager.{h,cpp}`、`wrapper.rs`、`plugin_interface.rs`、`saf_result_defs.h`、`libsecure_access_fence_service.map` | Modify | `fc582502` | `evidence/reviews/spec-compliance.md#TASK-4` | `evidence/reviews/code-quality.md#TASK-4` | `evidence/reviews/verification.md#execution-records` | 无 |
 | TASK-5 | `lib.rs`、`task_identity/mod.rs`（消费） | `lib.rs`（verify_ticket_impl）、`task_identity/mod.rs`（verify_task_identity_and_consume） | Modify | `fc582502` | `evidence/reviews/spec-compliance.md#TASK-5` | `evidence/reviews/code-quality.md#TASK-5` | `evidence/reviews/verification.md#execution-records` | 无 |
 | TASK-2+（评审后演进） | 周期 scheduled authToken（DELAYED 先 `RedeemScheduledAuthToken` 兑换再校验；检索按 executeType 分流；RequestToolPermissions 增加 `verify_task_auth_token` 校验；DELAYED 挑战比较改为 redeem 随机 challenge vs VerifyAuthToken 返回 challenge） | `task_identity/mod.rs`、`iam_verify_wrapper.cpp`、`wrapper.rs`、`permission_manager.cpp`、`stub.rs`、`lib.rs` | Modify | `0043bc2c` 及后续（caller 参数统一 uid、challenge/authToken IPC 载荷定稿为 `List<int>` i32 逐元素、callerToken 经 GetHapTokenInfo 解析 uid） | spec.md（AC-1.3/AC-4.1/R-2/R-3 已刷新对齐） | 代码评审（会话内） | `verification.md#execution-records` | 行为扩展：DELAYED 挑战比较不再依赖存储 pending challenge |
+| TASK-6 | `task_identity/{mod,store,storage_backend,constants}.rs`、`sub_modules/task_identity.rs`、`definition/src/lib.rs`（from_wire_value/now_epoch_sec/constant_time_eq/take_challenge_file/零分配 LRU 查找/MS_PER_SEC 清理） | 同左 + 2026-12-22 微调（3 处删除失败 logw、tasks_put key 复用） | Modify | 4b6c6584（微调 amend 并入，最终 hash 以 origin/task 为准） | `evidence/reviews/spec-compliance.md#TASK-6` | `evidence/reviews/code-quality.md#TASK-6` | `evidence/reviews/verification.md#TASK-6` | 行为不变加固；STATE-2 磁盘消费原子化；编译/回归证据待构建机 |
 
 ## 实现偏差和开放问题
 
@@ -781,3 +912,5 @@
 | TASK-4 | design | 插件 `GetAtlPermissionPolicy` 契约在闭源仓确认（TH-011） | 计划内 | ohos-design / Lin Shen |
 | TASK-3 | security | 磁盘 authToken 明文存储分类分级复核（D-3） | 计划内 | ohos-security-threat-model / Lin Shen |
 | 全部 | security | threat-model P0/P1（TH-001~004,010-012）缓解随各 Task 落地 | 计划内 | 各 Task |
+| TASK-6 | verification | 本机（Windows）无法编译 unix-only 依赖仓（AGENTS.md 仓级约束：需 OHOS 源码树），编译与既有单测回归证据待构建机回填 | 待构建机 | Lin Shen |
+| TASK-6 | test | `get_challenge` 磁盘回源并发消费回归用例（双线程同时回源仅一方成功）建议在构建机补录 | 后续项 | Lin Shen |
