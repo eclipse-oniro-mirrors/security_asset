@@ -67,9 +67,12 @@ static void GrantTestPermission()
 }
 
 // Whether ohos.permission.CONTROL_DEVICE is currently verifiable for this test
-// process. The permission is only registered on 2in1 (PC) devices; on other
-// device forms the Register/UnregisterComponentClickCallback service gates
-// return SAF_ERR_PERMISSION_DENIED first, so the tests below must branch on it.
+// process. The permission is registered only on part of the device forms (2in1
+// today, with tablet support coming up); on the other device forms the
+// Register/UnregisterComponentClickCallback service gates return
+// SAF_ERR_PERMISSION_NOT_EXIST (mapped to 801 by the NAPI layer) first, or
+// SAF_ERR_PERMISSION_DENIED when the permission is registered but not granted
+// to the caller, so the tests below must branch on both.
 static bool IsControlDevicePermissionAvailable()
 {
     auto tokenId = OHOS::IPCSkeleton::GetCallingTokenID();
@@ -77,10 +80,20 @@ static bool IsControlDevicePermissionAvailable()
         tokenId, "ohos.permission.CONTROL_DEVICE") == OHOS::Security::AccessToken::PERMISSION_GRANTED;
 }
 
+// Whether ohos.permission.CONTROL_DEVICE is registered (defined) on the current
+// device, independent of any token grant state. Mirrors the service-side
+// IsPermissionDefined pre-check via AccessTokenKit::GetDefPermission.
+static bool IsControlDevicePermissionRegistered()
+{
+    OHOS::Security::AccessToken::PermissionDef permissionDef;
+    return OHOS::Security::AccessToken::AccessTokenKit::GetDefPermission(
+        "ohos.permission.CONTROL_DEVICE", permissionDef) == OHOS::Security::AccessToken::RET_SUCCESS;
+}
+
 // The service identifies a click-result feedback session by the calling uid
 // (anti-forgery: one controller cannot unregister or intercept another
 // controller's results), so register/unregister must pass this process's uid.
-static uint64_t OwnSessionId()
+static uint64_t OwnCallingUid()
 {
     return static_cast<uint64_t>(getuid());
 }
@@ -88,7 +101,7 @@ static uint64_t OwnSessionId()
 // Real IGuiCallback stub inside this test process. Unlike GuiCallbackMock (a
 // plain class whose AsObject returns a mock object), it is a genuine binder
 // object, so it can travel through real IPC and the service stores a proxy to
-// it in the session registry. The parcel field order mirrors the app-side
+// it in the callback registry. The parcel field order mirrors the app-side
 // ComponentClickCallbackStub in the napi layer.
 class InnerApiCallbackStub : public OHOS::IRemoteStub<IGuiCallback> {
 public:
@@ -330,9 +343,9 @@ HWTEST_F(GuiInnerApiTest, InnerApi_RegisterComponentClickCallback_001, TestSize.
 /**
  * @tc.name: InnerApi_RegisterComponentClickCallback_002
  * @tc.desc: Register with the caller's own uid and a real callback stub -> SAF_SUCCESS
- *          (permission + anti-forgery session gates pass), then unregister -> SAF_SUCCESS.
- *          On non-2in1 devices CONTROL_DEVICE is not registered, so the permission gate
- *          rejects with SAF_ERR_PERMISSION_DENIED instead.
+ *          (permission + anti-forgery uid gates pass), then unregister -> SAF_SUCCESS.
+ *          On device forms without CONTROL_DEVICE registered, the service gate
+ *          rejects with SAF_ERR_PERMISSION_NOT_EXIST instead.
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -340,40 +353,44 @@ HWTEST_F(GuiInnerApiTest, InnerApi_RegisterComponentClickCallback_002, TestSize.
 {
     GuiCallback callback = new InnerApiCallbackStub();
     ASSERT_NE(callback, nullptr);
-    // Tolerate a stale session left by an earlier run of this test binary; the
+    // Tolerate a stale registration left by an earlier run of this test binary; the
     // death recipient normally cleans it up when the previous process exits.
-    SafGuiFence::UnregisterComponentClickCallback(OwnSessionId());
-    int32_t ret = SafGuiFence::RegisterComponentClickCallback(OwnSessionId(), callback);
+    SafGuiFence::UnregisterComponentClickCallback(OwnCallingUid());
+    int32_t ret = SafGuiFence::RegisterComponentClickCallback(OwnCallingUid(), callback);
     if (IsControlDevicePermissionAvailable()) {
         EXPECT_EQ(ret, SAF_SUCCESS);
-        EXPECT_EQ(SafGuiFence::UnregisterComponentClickCallback(OwnSessionId()), SAF_SUCCESS);
-    } else {
+        EXPECT_EQ(SafGuiFence::UnregisterComponentClickCallback(OwnCallingUid()), SAF_SUCCESS);
+    } else if (IsControlDevicePermissionRegistered()) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
+    } else {
+        EXPECT_EQ(ret, SAF_ERR_PERMISSION_NOT_EXIST);
     }
 }
 
 /**
  * @tc.name: InnerApi_RegisterComponentClickCallback_003
- * @tc.desc: Register with a session id that is not the caller's uid -> rejected with
+ * @tc.desc: Register with a calling uid that is not the caller's uid -> rejected with
  *          SAF_ERR_ARG_INVALID by the anti-forgery gate (a controller must not be able
  *          to intercept another controller's click results). The unregister path
- *          enforces the same gate. On non-2in1 devices the permission gate rejects
- *          first with SAF_ERR_PERMISSION_DENIED.
+ *          enforces the same gate. On device forms without CONTROL_DEVICE registered,
+ *          the service gate rejects first with SAF_ERR_PERMISSION_NOT_EXIST.
  * @tc.type: FUNC
  * @tc.require:
  */
 HWTEST_F(GuiInnerApiTest, InnerApi_RegisterComponentClickCallback_003, TestSize.Level0)
 {
-    // A session id that can never equal this test process's uid.
-    uint64_t forgedSessionId = OwnSessionId() + 1;
+    // A calling uid that can never equal this test process's uid.
+    uint64_t forgedCallingUid = OwnCallingUid() + 1;
     GuiCallback callback = new InnerApiCallbackStub();
     ASSERT_NE(callback, nullptr);
-    int32_t ret = SafGuiFence::RegisterComponentClickCallback(forgedSessionId, callback);
+    int32_t ret = SafGuiFence::RegisterComponentClickCallback(forgedCallingUid, callback);
     if (IsControlDevicePermissionAvailable()) {
         EXPECT_EQ(ret, SAF_ERR_ARG_INVALID);
-        EXPECT_EQ(SafGuiFence::UnregisterComponentClickCallback(forgedSessionId), SAF_ERR_ARG_INVALID);
-    } else {
+        EXPECT_EQ(SafGuiFence::UnregisterComponentClickCallback(forgedCallingUid), SAF_ERR_ARG_INVALID);
+    } else if (IsControlDevicePermissionRegistered()) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
+    } else {
+        EXPECT_EQ(ret, SAF_ERR_PERMISSION_NOT_EXIST);
     }
 }
 
@@ -394,14 +411,14 @@ HWTEST_F(GuiInnerApiTest, InnerApi_ReportComponentClickDecision_001, TestSize.Le
 
 /**
  * @tc.name: InnerApi_ReportComponentClickDecision_002
- * @tc.desc: Valid compId but unknown sessionId -> service returns SAF_ERR_GUI_SESSION_NOT_FOUND.
+ * @tc.desc: Valid compId but unknown callingUid -> service returns SAF_ERR_GUI_SESSION_NOT_FOUND.
  *          Covers GetProxy success, IPC success, and the resultCode != SAF_SUCCESS branch.
  * @tc.type: FUNC
  * @tc.require:
  */
 HWTEST_F(GuiInnerApiTest, InnerApi_ReportComponentClickDecision_002, TestSize.Level0)
 {
-    // Unique sessionId that was never registered.
+    // Unique callingUid that was never registered.
     auto result = MakeComponentClickResult("comp_report_002", false, "user denied");
     int32_t ret = SafGuiFence::ReportComponentClickDecision(987651, result);
     EXPECT_EQ(ret, SAF_ERR_GUI_SESSION_NOT_FOUND);
@@ -409,12 +426,14 @@ HWTEST_F(GuiInnerApiTest, InnerApi_ReportComponentClickDecision_002, TestSize.Le
 
 /**
  * @tc.name: InnerApi_ReportComponentClickDecision_003
- * @tc.desc: E2E: register an own-uid session, report a valid decision, and the real service
+ * @tc.desc: E2E: register with the caller's own uid, report a valid decision, and the real service
  *          forwards it through the GuiCallbackProxy back into this process, where the callback
  *          stub receives compId/allowed/reason intact; finally unregister. Covers the
- *          service-side Report happy path (session found, compId non-empty, proxy callback)
- *          and the proxy oneway marshalling. On non-2in1 devices CONTROL_DEVICE is not
- *          registered, so the register permission gate rejects and no session is established.
+ *          service-side Report happy path (callingUid found, compId non-empty, proxy callback)
+ *          and the proxy oneway marshalling. On device forms without CONTROL_DEVICE
+ *          registered, the register service gate rejects (SAF_ERR_PERMISSION_NOT_EXIST,
+ *          or SAF_ERR_PERMISSION_DENIED when registered but not granted) and no feedback
+ *          channel is established.
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -422,19 +441,23 @@ HWTEST_F(GuiInnerApiTest, InnerApi_ReportComponentClickDecision_003, TestSize.Le
 {
     InnerApiCallbackStub *stub = new InnerApiCallbackStub();
     GuiCallback callback = stub;
-    // Tolerate a stale session left by an earlier run of this test binary; the
+    // Tolerate a stale registration left by an earlier run of this test binary; the
     // death recipient normally cleans it up when the previous process exits.
-    SafGuiFence::UnregisterComponentClickCallback(OwnSessionId());
-    int32_t regRet = SafGuiFence::RegisterComponentClickCallback(OwnSessionId(), callback);
+    SafGuiFence::UnregisterComponentClickCallback(OwnCallingUid());
+    int32_t regRet = SafGuiFence::RegisterComponentClickCallback(OwnCallingUid(), callback);
     if (!IsControlDevicePermissionAvailable()) {
-        EXPECT_EQ(regRet, SAF_ERR_PERMISSION_DENIED);
+        if (IsControlDevicePermissionRegistered()) {
+            EXPECT_EQ(regRet, SAF_ERR_PERMISSION_DENIED);
+        } else {
+            EXPECT_EQ(regRet, SAF_ERR_PERMISSION_NOT_EXIST);
+        }
         return;
     }
     ASSERT_EQ(regRet, SAF_SUCCESS);
 
     auto result = MakeComponentClickResult(
         "{\"bundleName\":\"com.example.myapplication\",\"index\":\"0\"}", true, "policy allowed");
-    int32_t reportRet = SafGuiFence::ReportComponentClickDecision(OwnSessionId(), result);
+    int32_t reportRet = SafGuiFence::ReportComponentClickDecision(OwnCallingUid(), result);
     EXPECT_EQ(reportRet, SAF_SUCCESS);
 
     // GuiCallbackProxy delivers the decision with MessageOption::TF_ASYNC, so the
@@ -452,28 +475,31 @@ HWTEST_F(GuiInnerApiTest, InnerApi_ReportComponentClickDecision_003, TestSize.Le
     EXPECT_TRUE(deliveredResult.allowed);
     EXPECT_EQ(deliveredResult.reason, result.reason);
 
-    EXPECT_EQ(SafGuiFence::UnregisterComponentClickCallback(OwnSessionId()), SAF_SUCCESS);
+    EXPECT_EQ(SafGuiFence::UnregisterComponentClickCallback(OwnCallingUid()), SAF_SUCCESS);
 }
 
 // ================== UnregisterComponentClickCallback tests =================
 
 /**
  * @tc.name: InnerApi_UnregisterComponentClickCallback_001
- * @tc.desc: Own-uid session that was never registered -> service returns SAF_ERR_GUI_SESSION_NOT_FOUND.
- *          The session id must be the caller's own uid; any other value is rejected by the
- *          anti-forgery gate before the registry lookup. On non-2in1 devices CONTROL_DEVICE is
- *          not registered, so the permission gate rejects first.
+ * @tc.desc: Own uid that was never registered -> service returns SAF_ERR_GUI_SESSION_NOT_FOUND.
+ *          The callingUid must be the caller's own uid; any other value is rejected by the
+ *          anti-forgery gate before the registry lookup. On device forms without
+ *          CONTROL_DEVICE registered, the service gate rejects first (SAF_ERR_PERMISSION_NOT_EXIST,
+ *          or SAF_ERR_PERMISSION_DENIED when registered but not granted).
  * @tc.type: FUNC
  * @tc.require:
  */
 HWTEST_F(GuiInnerApiTest, InnerApi_UnregisterComponentClickCallback_001, TestSize.Level0)
 {
-    // The service only accepts the caller's own uid as the session id.
-    int32_t ret = SafGuiFence::UnregisterComponentClickCallback(OwnSessionId());
+    // The service only accepts the caller's own uid as the callingUid.
+    int32_t ret = SafGuiFence::UnregisterComponentClickCallback(OwnCallingUid());
     if (IsControlDevicePermissionAvailable()) {
         EXPECT_EQ(ret, SAF_ERR_GUI_SESSION_NOT_FOUND);
-    } else {
+    } else if (IsControlDevicePermissionRegistered()) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
+    } else {
+        EXPECT_EQ(ret, SAF_ERR_PERMISSION_NOT_EXIST);
     }
 }
 

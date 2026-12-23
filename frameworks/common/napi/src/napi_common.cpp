@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include <unordered_map>
 #include <vector>
 #include "napi_common.h"
 #include "secure_access_fence_type.h"
@@ -37,56 +38,52 @@ namespace {
         "../", "..//", "./", ".\\", "//", "\\", "/", "/..", "\\..", ".."
     };
 
+    // SAF result code to JS BusinessError code mapping. Multiple SAF codes
+    // may map to the same JS error code; codes not listed here fall back to
+    // COMMON_INTERNAL_ERROR. Keep in sync with the
+    // SAF_ASSIGN_RESULT_CODE_ENUM list in saf_result_defs.h and the
+    // AgentFenceErrorCode list in agent_fence_error_codes.h.
+    const std::unordered_map<int32_t, AgentFenceErrorCode> SAF_ERR_CODE_MAP = {
+        {SAF_ERR_PERMISSION_DENIED, PERMISSION_DENAIL},
+        {SAF_ERR_PERMISSION_NOT_EXIST, CAPABILITY_NOT_SUPPORTED},
+        {SAF_ERR_NOT_SYSTEM_APP, NOT_SYSTEM_APP},
+        {SAF_ERR_ARG_INVALID, INVALID_PARAMETER},
+        {SAF_ERR_ARG_EMPTY, INVALID_PARAMETER},
+        {SAF_ERR_INVALID_ARRAY_LEN, INVALID_PARAMETER},
+        {SAF_ERR_NULL_PTR, INVALID_PARAMETER},
+        {SAF_ERR_SCREENLOCK_IS_LOCKED, OPERATION_FAILED_UNDER_SCREEN_LOCK},
+        {SAF_ERR_TRUSTED_RING_REMOTE_TOKEN_EXPIRED, REMOTE_TOKEN_EXPIRED},
+        {SAF_ERR_TRUSTED_RING_REMOTE_DEVICE_UNTRUSTED, REMOTE_DEVICE_UNTRUSTED},
+        {SAF_ERR_TRUSTED_RING_LACK_OF_AUTH_TOKEN, LACK_AUTH_TOKEN},
+        {SAF_ERR_TRUSTED_RING_AUTH_TOKEN_IS_EXPIRED, AUTH_TOKEN_EXPIRED},
+        {SAF_ERR_TRUSTED_RING_TIMEOUT, ENVIRONMENT_ERROR},
+        {SAF_ERR_TRUSTED_RING_NETWORK_DISCONNECTED, ENVIRONMENT_ERROR},
+        {SAF_ERR_TRUSTED_RING_NOT_LOGGED_IN, ENVIRONMENT_ERROR},
+        {SAF_ERR_QUERIED_PERMISSION_NOT_EXIST, INVALID_PERMISSION},
+        {SAF_ERR_SERVICE_UNAVAILABLE, SERVICE_ABNORMAL},
+        {SAF_ERR_SERVICE_IS_STOPPING, SERVICE_ABNORMAL},
+        {SAF_ERR_IPC_WRITE_DATA_FAIL, SERVICE_ABNORMAL},
+        {SAF_ERR_IPC_READ_DATA_FAIL, SERVICE_ABNORMAL},
+        {SAF_ERR_IPC_SEND_REQUEST_FAIL, SERVICE_ABNORMAL},
+        {SAF_ERR_IPC_PROXY_FAIL, SERVICE_ABNORMAL},
+        {SAF_ERR_IPC_ERROR, SERVICE_ABNORMAL},
+        {SAF_ERR_IPC_INVALID_IPC_CODE, SERVICE_ABNORMAL},
+        {SAF_ERR_GET_BUNDLE_NAME_BY_TOKEN_FAILED, COMMON_INTERNAL_ERROR},
+        {SAF_ERR_DLOPEN_FAIL, COMMON_INTERNAL_ERROR},
+        {SAF_ERR_DLSYM_FAIL, COMMON_INTERNAL_ERROR},
+        {SAF_ERR_DATA_TYPE_MISMATCH, COMMON_INTERNAL_ERROR},
+        {SAF_ERR_MAP_KEY_NOT_FOUND, COMMON_INTERNAL_ERROR},
+        {SAF_ERR_CREATE_PLUGIN_MGR_FAIL, COMMON_INTERNAL_ERROR},
+        {SAF_ERR_PLUGIN_INVALID_EVENT_TYPE, COMMON_INTERNAL_ERROR},
+        {SAF_ERR_PLUGIN_NOT_SUPPORT, COMMON_INTERNAL_ERROR},
+        {SAF_ERR_INVALID_PLUGIN, COMMON_INTERNAL_ERROR},
+        {SAF_ERR_INVALID_OS_ACCOUNT_ID, COMMON_INTERNAL_ERROR},
+    };
+
     AgentFenceErrorCode MapErrorCode(const int32_t safResult)
     {
-        switch (safResult) {
-            case SAF_ERR_PERMISSION_DENIED:
-                return PERMISSION_DENAIL;
-            case SAF_ERR_NOT_SYSTEM_APP:
-                return NOT_SYSTEM_APP;
-            case SAF_ERR_ARG_INVALID:
-            case SAF_ERR_ARG_EMPTY:
-            case SAF_ERR_INVALID_ARRAY_LEN:
-            case SAF_ERR_NULL_PTR:
-                return INVALID_PARAMETER;
-            case SAF_ERR_SCREENLOCK_IS_LOCKED:
-                return OPERATION_FAILED_UNDER_SCREEN_LOCK;
-            case SAF_ERR_TRUSTED_RING_REMOTE_TOKEN_EXPIRED:
-                return REMOTE_TOKEN_EXPIRED;
-            case SAF_ERR_TRUSTED_RING_REMOTE_DEVICE_UNTRUSTED:
-                return REMOTE_DEVICE_UNTRUSTED;
-            case SAF_ERR_TRUSTED_RING_LACK_OF_AUTH_TOKEN:
-                return LACK_AUTH_TOKEN;
-            case SAF_ERR_TRUSTED_RING_AUTH_TOKEN_IS_EXPIRED:
-                return AUTH_TOKEN_EXPIRED;
-            case SAF_ERR_TRUSTED_RING_TIMEOUT:
-            case SAF_ERR_TRUSTED_RING_NETWORK_DISCONNECTED:
-            case SAF_ERR_TRUSTED_RING_NOT_LOGGED_IN:
-                return ENVIRONMENT_ERROR;
-            case SAF_ERR_QUERIED_PERMISSION_NOT_EXIST:
-                return INVALID_PERMISSION;
-            case SAF_ERR_SERVICE_UNAVAILABLE:
-            case SAF_ERR_SERVICE_IS_STOPPING:
-            case SAF_ERR_IPC_WRITE_DATA_FAIL:
-            case SAF_ERR_IPC_READ_DATA_FAIL:
-            case SAF_ERR_IPC_SEND_REQUEST_FAIL:
-            case SAF_ERR_IPC_PROXY_FAIL:
-            case SAF_ERR_IPC_ERROR:
-            case SAF_ERR_IPC_INVALID_IPC_CODE:
-                return SERVICE_ABNORMAL;
-            case SAF_ERR_GET_BUNDLE_NAME_BY_TOKEN_FAILED:
-            case SAF_ERR_DLOPEN_FAIL:
-            case SAF_ERR_DLSYM_FAIL:
-            case SAF_ERR_DATA_TYPE_MISMATCH:
-            case SAF_ERR_MAP_KEY_NOT_FOUND:
-            case SAF_ERR_CREATE_PLUGIN_MGR_FAIL:
-            case SAF_ERR_PLUGIN_INVALID_EVENT_TYPE:
-            case SAF_ERR_PLUGIN_NOT_SUPPORT:
-            case SAF_ERR_INVALID_PLUGIN:
-            case SAF_ERR_INVALID_OS_ACCOUNT_ID:
-                return COMMON_INTERNAL_ERROR;
-        }
-        return COMMON_INTERNAL_ERROR;
+        auto it = SAF_ERR_CODE_MAP.find(safResult);
+        return it == SAF_ERR_CODE_MAP.end() ? COMMON_INTERNAL_ERROR : it->second;
     }
 
     std::string GetErrorMessage(const AgentFenceErrorCode errorCode)
@@ -99,6 +96,10 @@ namespace {
                 return "The caller is not a system application.";
             case GENERAL_PARAMETER_ERROR:
                 return "Invalid parameter.";
+            case CAPABILITY_NOT_SUPPORTED:
+                return "Capability not supported. Possible causes: 1. The hardware does not support the "
+                    "capability. 2. The chip does not support the capability. 3. A dependent service "
+                    "feature is not supported.";
             case INVALID_PARAMETER:
                 return "Invalid parameter. Passed in parameter is invalid";
             case SERVICE_ABNORMAL:

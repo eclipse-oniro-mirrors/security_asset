@@ -186,6 +186,9 @@ impl_enum_trait! {
         /// The error code indicates that the caller is not system application.
         NotSystemApp = 0x32002,
 
+        /// The error code indicates that the permission does not exist on the device.
+        PermissionNotExist = 0x32003,
+
         // ==================== COMMON (0x33000) ====================
         /// The error code indicates that data type mismatch.
         DataTypeMismatch = 0x33001,

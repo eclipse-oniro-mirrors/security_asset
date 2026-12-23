@@ -137,6 +137,14 @@ public:
 
 class RequestControlAppPermissionContext : public AgentFenceAsyncContext {
 public:
+    // Release the strong reference to the caller's context object so it can be GC'd.
+    ~RequestControlAppPermissionContext() override
+    {
+        if (contextRef != nullptr && env != nullptr) {
+            napi_delete_reference(env, contextRef);
+            contextRef = nullptr;
+        }
+    }
     std::vector<AppInfo> appInfoList {};
     std::vector<ControlAppStatusResult> resultList {};
     std::vector<ControlAppStatusResult> queryResultList {};

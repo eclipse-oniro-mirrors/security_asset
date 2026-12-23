@@ -60,6 +60,28 @@ bool CheckPermission(const char *permission)
     }
 }
 
+// Check whether the permission is registered (defined) on the running device.
+// The ATM service loads permission definitions from each component's
+// definition files at boot, so a permission that is not shipped on this device
+// form (e.g. ohos.permission.CONTROL_DEVICE, currently shipped on 2in1 and
+// upcoming tablet devices only) is not found.
+bool IsPermissionDefined(const char *permission)
+{
+    if (permission == nullptr) {
+        LOGE("[FATAL]IsPermissionDefined failed, permission is nullptr");
+        return false;
+    }
+    PermissionDef permissionDef;
+    int result = AccessTokenKit::GetDefPermission(permission, permissionDef);
+    if (result == RET_SUCCESS) {
+        LOGI("[INFO]IsPermissionDefined success, permission=%{public}s is registered", permission);
+        return true;
+    }
+    LOGE("[ERROR]IsPermissionDefined failed, permission=%{public}s not registered, ret=%{public}d",
+        permission, result);
+    return false;
+}
+
 bool CheckIsSystemHap()
 {
     auto tokenId = IPCSkeleton::GetCallingTokenID();
