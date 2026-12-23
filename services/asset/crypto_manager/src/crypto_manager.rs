@@ -105,15 +105,21 @@ impl CryptoManager {
     }
 
     /// Remove the crypto by calling info.
-    pub fn remove_by_calling_info(&mut self, calling_info: &CallingInfo) {
+    pub fn remove_by_calling_info(&mut self, calling_info: &CallingInfo) -> usize {
+        let mut removed_count = 0;
         let mut empty = false;
         if let Some(bucket) = self.cryptos.get_mut(calling_info.owner_info()) {
-            bucket.retain(|crypto| crypto.calling_info() != calling_info);
+            let before_len = bucket.len();
+            bucket.retain(|crypto| {
+                !crypto.calling_info().eq_ignore_app_identifier(calling_info)
+            });
+            removed_count = before_len - bucket.len();
             empty = bucket.is_empty();
         }
         if empty {
             self.cryptos.remove(calling_info.owner_info());
         }
+        removed_count
     }
 
     /// Remove cryptos that required device to be unlocked.
