@@ -25,8 +25,8 @@ namespace OHOS::Security::SAF {
  * @brief Register a JS callback to receive each simulated click result.
  *
  * Implements the public API abilityToolAccessCtrl.registerControlComponentResultCallback.
- * The click executor reports each result to the SAF service with the caller
- * uid as the session id; the service routes it back to this process through
+ * The click executor reports each result to the SAF service keyed by the
+ * caller uid; the service routes it back to this process through
  * the IGuiCallback IPC stub, and the result is delivered to the JS callback on
  * the JS thread via a threadsafe function.
  *

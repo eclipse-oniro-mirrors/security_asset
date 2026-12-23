@@ -262,7 +262,7 @@ int32_t HandleQueryAllDeniedPairs(MessageParcel& data, MessageParcel& reply)
 
 int32_t HandleRegisterComponentClickCallback(MessageParcel& data, MessageParcel& reply)
 {
-    uint64_t sessionId = data.ReadUint64();
+    uint64_t callingUid = data.ReadUint64();
     auto remoteObj = data.ReadRemoteObject();
     GuiCallback callback = iface_cast<IGuiCallback>(remoteObj);
     if (callback == nullptr) {
@@ -274,7 +274,7 @@ int32_t HandleRegisterComponentClickCallback(MessageParcel& data, MessageParcel&
     }
 
     int32_t resultCode = 0;
-    ErrCode errCode = RegisterComponentClickCallback(sessionId, callback, resultCode);
+    ErrCode errCode = RegisterComponentClickCallback(callingUid, callback, resultCode);
     if (!reply.WriteInt32(errCode)) {
         LOGE("HandleRegisterComponentClickCallback write errCode failed");
         return SAF_ERR_IPC_WRITE_DATA_FAIL;
@@ -291,7 +291,7 @@ int32_t HandleRegisterComponentClickCallback(MessageParcel& data, MessageParcel&
 
 int32_t HandleReportComponentClickDecision(MessageParcel& data, MessageParcel& reply)
 {
-    uint64_t sessionId = data.ReadUint64();
+    uint64_t callingUid = data.ReadUint64();
     ComponentClickResult result;
     if (ComponentClickResultBlockUnmarshalling(data, result) != ERR_NONE) {
         LOGE("HandleReportComponentClickDecision read result failed");
@@ -299,7 +299,7 @@ int32_t HandleReportComponentClickDecision(MessageParcel& data, MessageParcel& r
     }
 
     int32_t resultCode = 0;
-    ErrCode errCode = ReportComponentClickDecision(sessionId, result, resultCode);
+    ErrCode errCode = ReportComponentClickDecision(callingUid, result, resultCode);
     if (!reply.WriteInt32(errCode)) {
         LOGE("HandleReportComponentClickDecision write errCode failed");
         return SAF_ERR_IPC_WRITE_DATA_FAIL;
@@ -316,10 +316,10 @@ int32_t HandleReportComponentClickDecision(MessageParcel& data, MessageParcel& r
 
 int32_t HandleUnregisterComponentClickCallback(MessageParcel& data, MessageParcel& reply)
 {
-    uint64_t sessionId = data.ReadUint64();
+    uint64_t callingUid = data.ReadUint64();
 
     int32_t resultCode = 0;
-    ErrCode errCode = UnregisterComponentClickCallback(sessionId, resultCode);
+    ErrCode errCode = UnregisterComponentClickCallback(callingUid, resultCode);
     if (!reply.WriteInt32(errCode)) {
         LOGE("HandleUnregisterComponentClickCallback write errCode failed");
         return SAF_ERR_IPC_WRITE_DATA_FAIL;
@@ -329,37 +329,6 @@ int32_t HandleUnregisterComponentClickCallback(MessageParcel& data, MessageParce
     }
     if (!reply.WriteInt32(resultCode)) {
         LOGE("HandleUnregisterComponentClickCallback write resultCode failed");
-        return SAF_ERR_IPC_WRITE_DATA_FAIL;
-    }
-    return SAF_SUCCESS;
-}
-
-int32_t HandleStoreOperationRecord(MessageParcel& data, MessageParcel& reply)
-{
-    AppInfo callerApp;
-    if (AppInfoBlockUnmarshalling(data, callerApp) != ERR_NONE) {
-        LOGE("HandleStoreOperationRecord read callerApp failed");
-        return SAF_ERR_IPC_READ_DATA_FAIL;
-    }
-    AppInfo targetApp;
-    if (AppInfoBlockUnmarshalling(data, targetApp) != ERR_NONE) {
-        LOGE("HandleStoreOperationRecord read targetApp failed");
-        return SAF_ERR_IPC_READ_DATA_FAIL;
-    }
-    int32_t decisionValue = data.ReadInt32();
-    ControlDecision decision = static_cast<ControlDecision>(decisionValue);
-
-    int32_t resultCode = 0;
-    ErrCode errCode = StoreOperationRecord(callerApp, targetApp, decision, resultCode);
-    if (!reply.WriteInt32(errCode)) {
-        LOGE("HandleStoreOperationRecord write errCode failed");
-        return SAF_ERR_IPC_WRITE_DATA_FAIL;
-    }
-    if (!SUCCEEDED(errCode)) {
-        return SAF_SUCCESS;
-    }
-    if (!reply.WriteInt32(resultCode)) {
-        LOGE("HandleStoreOperationRecord write resultCode failed");
         return SAF_ERR_IPC_WRITE_DATA_FAIL;
     }
     return SAF_SUCCESS;
@@ -397,7 +366,6 @@ const std::unordered_map<uint32_t, IpcHandler> IPC_HANDLERS = {
     {SecureAccessFenceCode::REGISTER_COMPONENT_CLICK_CALLBACK, HandleRegisterComponentClickCallback},
     {SecureAccessFenceCode::REPORT_COMPONENT_CLICK_DECISION, HandleReportComponentClickDecision},
     {SecureAccessFenceCode::UNREGISTER_COMPONENT_CLICK_CALLBACK, HandleUnregisterComponentClickCallback},
-    {SecureAccessFenceCode::STORE_OPERATION_RECORD, HandleStoreOperationRecord},
     {SecureAccessFenceCode::GET_CONTROL_DIALOG_BUNDLE_NAME, HandleGetControlDialogBundleName}
 };
 

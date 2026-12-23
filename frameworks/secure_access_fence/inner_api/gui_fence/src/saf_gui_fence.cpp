@@ -16,9 +16,7 @@
 #include "saf_gui_fence.h"
 
 #include <chrono>
-#include <functional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "errors.h"
@@ -27,7 +25,6 @@
 #include "isecure_access_fence.h"
 #include "iservice_registry.h"
 #include "ipc_skeleton.h"
-#include "saf_gui_thread_pool.h"
 #include "saf_log.h"
 #include "saf_result_code.h"
 #include "settings_observer.h"
@@ -221,40 +218,6 @@ static int32_t InitCacheFromService()
     return SAF_SUCCESS;
 }
 
-// Async logging via IPC 509 (does not block return).
-static void AsyncStoreOperationRecord(const AppInfo &callerApp, const AppInfo &targetApp,
-    ControlDecision decision)
-{
-    AppInfo callerCopy = callerApp;
-    AppInfo targetCopy = targetApp;
-    auto pool = SafGuiThreadPool::GetInstance();
-    if (!pool || !pool->IsRunning()) {
-        LOGE("AsyncStoreOperationRecord: thread pool not running");
-        return;
-    }
-    pool->AddTask([callerCopy, targetCopy, decision]() {
-        auto proxy = GetProxy(g_mutex);
-        if (proxy == nullptr) {
-            LOGE("StoreOperationRecord async: load sa fail");
-            return;
-        }
-        int32_t resultCode = SAF_SUCCESS;
-        int32_t ret = HandleIpcError(proxy,
-            [&proxy, &callerCopy, &targetCopy, &decision, &resultCode]() {
-                return proxy->StoreOperationRecord(callerCopy, targetCopy, decision, resultCode);
-            });
-        if (ret != SAF_SUCCESS) {
-            LOGE("StoreOperationRecord async IPC failed, ret=%{public}d", ret);
-            return;
-        }
-        if (resultCode != SAF_SUCCESS) {
-            LOGE("StoreOperationRecord async service error, resultCode=%{public}d", resultCode);
-            return;
-        }
-        LOGI("StoreOperationRecord async success");
-    });
-}
-
 int32_t SafGuiFence::CheckControlPermission(
     const AppInfo &callerApp,
     const AppInfo &targetApp,
@@ -264,14 +227,6 @@ int32_t SafGuiFence::CheckControlPermission(
     int32_t ret = ValidateCheckControlParams(callerApp, targetApp);
     if (ret != SAF_SUCCESS) {
         return ret;
-    }
-
-    auto threadPool = SafGuiThreadPool::GetInstance();
-    if (threadPool && !threadPool->IsRunning()) {
-        int32_t poolRet = threadPool->StartPool();
-        if (poolRet != SAF_SUCCESS) {
-            LOGE("SafGuiFence::CheckControlPermission: StartPool failed, ret=%{public}d", poolRet);
-        }
     }
 
     auto &cache = GuiCacheManager::GetInstance();
@@ -289,26 +244,9 @@ int32_t SafGuiFence::CheckControlPermission(
     cache.WaitForRefresh();
     bool denied = cache.IsDenied(callerApp.bundleName, callerApp.index, targetApp.bundleName, targetApp.index);
     decision = denied ? ControlDecision::DENY : ControlDecision::ALLOW;
-    AsyncStoreOperationRecord(callerApp, targetApp, decision);
     auto checkEnd = std::chrono::steady_clock::now();
     auto checkCostUs = std::chrono::duration_cast<std::chrono::microseconds>(checkEnd - checkStart).count();
     LOGI("CheckControlPermission: cost=%{public}lld us", static_cast<long long>(checkCostUs));
-    return SAF_SUCCESS;
-}
-
-// Ensure the background thread pool is running for async operations.
-// Returns SAF_SUCCESS if the pool is running, was started, or not present.
-static int32_t EnsureThreadPoolStarted()
-{
-    auto threadPool = SafGuiThreadPool::GetInstance();
-    if (!threadPool) {
-        return SAF_SUCCESS;
-    }
-    int32_t poolRet = threadPool->StartPool();
-    if (poolRet != SAF_SUCCESS) {
-        LOGE("EnsureThreadPoolStarted: StartPool failed, ret=%{public}d", poolRet);
-        return poolRet;
-    }
     return SAF_SUCCESS;
 }
 
@@ -338,10 +276,6 @@ static bool IsCacheReadyForCurrentUser()
 
 int32_t SafGuiFence::PreloadAgentAppStatus()
 {
-    int32_t poolRet = EnsureThreadPoolStarted();
-    if (poolRet != SAF_SUCCESS) {
-        return poolRet;
-    }
     if (IsCacheReadyForCurrentUser()) {
         LOGI("PreloadAgentAppStatus: cache already initialized for current user");
         return SAF_SUCCESS;
@@ -350,7 +284,7 @@ int32_t SafGuiFence::PreloadAgentAppStatus()
 }
 
 int32_t SafGuiFence::RegisterComponentClickCallback(
-    uint64_t sessionId,
+    uint64_t callingUid,
     const GuiCallback &callback)
 {
     if (callback == nullptr) {
@@ -366,9 +300,9 @@ int32_t SafGuiFence::RegisterComponentClickCallback(
 
     int32_t resultCode = SAF_SUCCESS;
     int32_t ret = HandleIpcError(proxy,
-        [&proxy, &sessionId, &callback, &resultCode]() {
+        [&proxy, &callingUid, &callback, &resultCode]() {
             return proxy->RegisterComponentClickCallback(
-                static_cast<int64_t>(sessionId), callback->AsObject(), resultCode);
+                static_cast<int64_t>(callingUid), callback->AsObject(), resultCode);
         });
     if (ret != SAF_SUCCESS) {
         LOGE("RegisterComponentClickCallback IPC failed, ret=%{public}d", ret);
@@ -382,7 +316,7 @@ int32_t SafGuiFence::RegisterComponentClickCallback(
 }
 
 int32_t SafGuiFence::ReportComponentClickDecision(
-    uint64_t sessionId,
+    uint64_t callingUid,
     const ComponentClickResult &result)
 {
     if (result.compId.empty()) {
@@ -398,9 +332,9 @@ int32_t SafGuiFence::ReportComponentClickDecision(
 
     int32_t resultCode = SAF_SUCCESS;
     int32_t ret = HandleIpcError(proxy,
-        [&proxy, &sessionId, &result, &resultCode]() {
+        [&proxy, &callingUid, &result, &resultCode]() {
             return proxy->ReportComponentClickDecision(
-                static_cast<int64_t>(sessionId), result, resultCode);
+                static_cast<int64_t>(callingUid), result, resultCode);
         });
     if (ret != SAF_SUCCESS) {
         LOGE("ReportComponentClickDecision IPC failed, ret=%{public}d", ret);
@@ -413,7 +347,7 @@ int32_t SafGuiFence::ReportComponentClickDecision(
     return SAF_SUCCESS;
 }
 
-int32_t SafGuiFence::UnregisterComponentClickCallback(uint64_t sessionId)
+int32_t SafGuiFence::UnregisterComponentClickCallback(uint64_t callingUid)
 {
     auto proxy = GetProxy(g_mutex);
     if (proxy == nullptr) {
@@ -423,9 +357,9 @@ int32_t SafGuiFence::UnregisterComponentClickCallback(uint64_t sessionId)
 
     int32_t resultCode = SAF_SUCCESS;
     int32_t ret = HandleIpcError(proxy,
-        [&proxy, &sessionId, &resultCode]() {
+        [&proxy, &callingUid, &resultCode]() {
             return proxy->UnregisterComponentClickCallback(
-                static_cast<int64_t>(sessionId), resultCode);
+                static_cast<int64_t>(callingUid), resultCode);
         });
     if (ret != SAF_SUCCESS) {
         LOGE("UnregisterComponentClickCallback IPC failed, ret=%{public}d", ret);

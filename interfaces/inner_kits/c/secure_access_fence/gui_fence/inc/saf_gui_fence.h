@@ -86,34 +86,34 @@ public:
     ~SafGuiFence() = default;
 
     /**
-     * @brief Register a callback for component click decision by session ID.
+     * @brief Register a callback for component click decision by calling UID.
      *
-     * @param sessionId The session ID.
+     * @param callingUid The calling UID.
      * @param callback The remote callback to be invoked when ReportComponentClickDecision is called.
      * @return Returns 0 on success, or error code on failure.
      */
     static int32_t RegisterComponentClickCallback(
-        uint64_t sessionId,
+        uint64_t callingUid,
         const GuiCallback &callback);
 
     /**
      * @brief Report component click decision.
      *
-     * @param sessionId The session ID.
+     * @param callingUid The calling UID.
      * @param result The component click decision result.
      * @return Returns 0 on success, or error code on failure.
      */
     static int32_t ReportComponentClickDecision(
-        uint64_t sessionId,
+        uint64_t callingUid,
         const ComponentClickResult &result);
 
     /**
-     * @brief Unregister the callback and destroy the session by session ID.
+     * @brief Unregister the callback registered for the calling UID.
      *
-     * @param sessionId The session ID.
+     * @param callingUid The calling UID.
      * @return Returns 0 on success, or error code on failure.
      */
-    static int32_t UnregisterComponentClickCallback(uint64_t sessionId);
+    static int32_t UnregisterComponentClickCallback(uint64_t callingUid);
 
     /**
      * @brief Check whether the caller app is allowed to control the target app.

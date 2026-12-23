@@ -24,7 +24,7 @@ use saf_plugin_interface::plugin_interface::{
     EventType, ExtMap, ERROR_METRICS_KEYS, GET_DEVICE_UDID_KEYS, PERFORMANCE_METRICS_KEYS, POLICY_AUTH_STATUS_KEYS,
     VERIFY_REMOTE_TICKET_KEYS, ATL_PERMISSION_POLICY_KEYS,
     QUERY_CONTROL_APP_STATUS_KEYS,
-    QUERY_ALL_DENIED_PAIRS_KEYS, STORE_OPERATION_RECORD_KEYS,
+    QUERY_ALL_DENIED_PAIRS_KEYS,
     GET_CONTROL_DIALOG_BUNDLE_NAME_KEYS,
 };
 use saf_sdk::Value;
@@ -143,16 +143,6 @@ pub mod ffi {
         fn query_all_denied_pairs(
             os_account_id: i32,
             denied_pairs: &mut Vec<String>,
-        ) -> i32;
-        /// Store operation record via closed-source plugin (IPC 509 async logging).
-        fn store_operation_record(
-            caller_bundle_name: String,
-            caller_index: i32,
-            target_bundle_name: String,
-            target_index: i32,
-            decision: i32,
-            timestamp: i64,
-            os_account_id: i32,
         ) -> i32;
         /// Get control dialog bundle name via closed-source plugin. (IPC 510).
         fn get_control_dialog_bundle_name(bundle_name: &mut String) -> i32;
@@ -682,53 +672,6 @@ pub fn query_all_denied_pairs(
 
     logi!("[query_all_denied_pairs] success, denied_pairs_len={}", denied_pairs.len());
     0
-}
-
-/// Store operation record via closed-source plugin.
-/// Called from C++ Service layer (IPC 509 async logging).
-/// TDD stub: returns PluginNotSupport to make tests fail. Real implementation in T08.
-pub fn store_operation_record(
-    caller_bundle_name: String,
-    caller_index: i32,
-    target_bundle_name: String,
-    target_index: i32,
-    decision: i32,
-    timestamp: i64,
-    os_account_id: i32,
-) -> i32 {
-    logi!("[store_operation_record] caller_bundle_name={}, caller_index={}, target_bundle_name={}, target_index={}, decision={}, timestamp={}, os_account_id={}",
-        caller_bundle_name, caller_index, target_bundle_name, target_index, decision, timestamp, os_account_id);
-
-    let plugin = SAFPlugin::get_instance();
-    let loader = match plugin.load_plugin() {
-        Ok(loader) => loader,
-        Err(_e) => {
-            loge!("[store_operation_record] load_plugin failed");
-            return saf_definition::ErrCode::PluginNotSupport as i32;
-        },
-    };
-
-    let mut params = ExtMap::new();
-    params.insert(STORE_OPERATION_RECORD_KEYS.caller_bundle_name, Value::String(caller_bundle_name));
-    params.insert(STORE_OPERATION_RECORD_KEYS.caller_index, Value::Number(caller_index as u32));
-    params.insert(STORE_OPERATION_RECORD_KEYS.target_bundle_name, Value::String(target_bundle_name));
-    params.insert(STORE_OPERATION_RECORD_KEYS.target_index, Value::Number(target_index as u32));
-    params.insert(STORE_OPERATION_RECORD_KEYS.decision, Value::Number(decision as u32));
-    params.insert(STORE_OPERATION_RECORD_KEYS.timestamp, Value::Number(timestamp as u32));
-    params.insert(STORE_OPERATION_RECORD_KEYS.os_account_id, Value::Number(os_account_id as u32));
-
-    logi!("[store_operation_record] calling plugin process_event");
-
-    match loader.process_event(EventType::StoreOperationRecord, &mut params) {
-        Ok(_r) => {
-            logi!("[store_operation_record] success");
-            0
-        },
-        Err(e) => {
-            loge!("[store_operation_record] process_event failed, e={}", e);
-            e as i32
-        },
-    }
 }
 
 /// Get control dialog bundle name via closed-source plugin.

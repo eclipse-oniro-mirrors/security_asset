@@ -323,6 +323,11 @@ ErrCode QueryControlAppStatus(
     int32_t &resultCode)
 {
     auto startTime = std::chrono::steady_clock::now();
+    if (!IsPermissionDefined(CONTROL_DEVICE_PERMISSION)) {
+        LOGE("QueryControlAppStatus permission not registered, %{public}s", CONTROL_DEVICE_PERMISSION);
+        resultCode = SAF_ERR_PERMISSION_NOT_EXIST;
+        return SAF_SUCCESS;
+    }
     if (!CheckPermission(CONTROL_DEVICE_PERMISSION)) {
         LOGE("Permission denied! Need %{public}s", CONTROL_DEVICE_PERMISSION);
         resultCode = SAF_ERR_PERMISSION_DENIED;
@@ -463,22 +468,28 @@ ErrCode QueryAllDeniedPairs(
 }
 
 ErrCode RegisterComponentClickCallback(
-    uint64_t sessionId,
+    uint64_t callingUid,
     const GuiCallback &callback,
     int32_t &resultCode)
 {
+    if (!IsPermissionDefined(CONTROL_DEVICE_PERMISSION)) {
+        LOGE("RegisterComponentClickCallback permission not registered, %{public}s",
+            CONTROL_DEVICE_PERMISSION);
+        resultCode = SAF_ERR_PERMISSION_NOT_EXIST;
+        return SAF_SUCCESS;
+    }
     if (!CheckPermission(CONTROL_DEVICE_PERMISSION)) {
         LOGE("RegisterComponentClickCallback permission denied, need %{public}s",
             CONTROL_DEVICE_PERMISSION);
         resultCode = SAF_ERR_PERMISSION_DENIED;
         return SAF_SUCCESS;
     }
-    // The session id of the click-result feedback channel is the calling uid.
-    // Reject forged session ids so one controller cannot intercept another
+    // The key of the click-result feedback channel is the calling uid.
+    // Reject a forged calling uid so one controller cannot intercept another
     // controller's click results.
-    if (sessionId != static_cast<uint64_t>(IPCSkeleton::GetCallingUid())) {
-        LOGE("RegisterComponentClickCallback sessionId=%{public}llu mismatch with calling uid",
-            static_cast<unsigned long long>(sessionId));
+    if (callingUid != static_cast<uint64_t>(IPCSkeleton::GetCallingUid())) {
+        LOGE("RegisterComponentClickCallback callingUid=%{public}llu mismatch with IPC calling uid",
+            static_cast<unsigned long long>(callingUid));
         resultCode = SAF_ERR_ARG_INVALID;
         return SAF_SUCCESS;
     }
@@ -488,28 +499,28 @@ ErrCode RegisterComponentClickCallback(
         return SAF_SUCCESS;
     }
 
-    int32_t ret = GuiCallbackRegistry::GetInstance().Register(sessionId, callback);
+    int32_t ret = GuiCallbackRegistry::GetInstance().Register(callingUid, callback);
     if (ret != SAF_SUCCESS) {
         LOGE("RegisterComponentClickCallback GuiCallbackRegistry::Register failed, ret=%{public}d", ret);
         resultCode = ret;
         return SAF_SUCCESS;
     }
 
-    LOGI("RegisterComponentClickCallback success, sessionId=%{public}llu",
-        static_cast<unsigned long long>(sessionId));
+    LOGI("RegisterComponentClickCallback success, callingUid=%{public}llu",
+        static_cast<unsigned long long>(callingUid));
     resultCode = SAF_SUCCESS;
     return SAF_SUCCESS;
 }
 
 ErrCode ReportComponentClickDecision(
-    uint64_t sessionId,
+    uint64_t callingUid,
     const ComponentClickResult &result,
     int32_t &resultCode)
 {
-    GuiCallback callback = GuiCallbackRegistry::GetInstance().Find(sessionId);
+    GuiCallback callback = GuiCallbackRegistry::GetInstance().Find(callingUid);
     if (callback == nullptr) {
-        LOGE("ReportComponentClickDecision failed, sessionId not found, sessionId=%{public}llu",
-            static_cast<unsigned long long>(sessionId));
+        LOGE("ReportComponentClickDecision failed, callingUid not found, callingUid=%{public}llu",
+            static_cast<unsigned long long>(callingUid));
         resultCode = SAF_ERR_GUI_SESSION_NOT_FOUND;
         return SAF_SUCCESS;
     }
@@ -521,94 +532,45 @@ ErrCode ReportComponentClickDecision(
     }
 
     callback->OnComponentClickDecision(result);
-    LOGI("ReportComponentClickDecision success, sessionId=%{public}llu, compId=%{public}s",
-        static_cast<unsigned long long>(sessionId), result.compId.c_str());
+    LOGI("ReportComponentClickDecision success, callingUid=%{public}llu, compId=%{public}s",
+        static_cast<unsigned long long>(callingUid), result.compId.c_str());
     resultCode = SAF_SUCCESS;
     return SAF_SUCCESS;
 }
 
 ErrCode UnregisterComponentClickCallback(
-    uint64_t sessionId,
+    uint64_t callingUid,
     int32_t &resultCode)
 {
+    if (!IsPermissionDefined(CONTROL_DEVICE_PERMISSION)) {
+        LOGE("UnregisterComponentClickCallback permission not registered, %{public}s",
+            CONTROL_DEVICE_PERMISSION);
+        resultCode = SAF_ERR_PERMISSION_NOT_EXIST;
+        return SAF_SUCCESS;
+    }
     if (!CheckPermission(CONTROL_DEVICE_PERMISSION)) {
         LOGE("UnregisterComponentClickCallback permission denied, need %{public}s",
             CONTROL_DEVICE_PERMISSION);
         resultCode = SAF_ERR_PERMISSION_DENIED;
         return SAF_SUCCESS;
     }
-    // Same session-id policy as RegisterComponentClickCallback: a controller
-    // can only unregister its own feedback session.
-    if (sessionId != static_cast<uint64_t>(IPCSkeleton::GetCallingUid())) {
-        LOGE("UnregisterComponentClickCallback sessionId=%{public}llu mismatch with calling uid",
-            static_cast<unsigned long long>(sessionId));
+    // Same calling-uid policy as RegisterComponentClickCallback: a controller
+    // can only unregister its own feedback channel.
+    if (callingUid != static_cast<uint64_t>(IPCSkeleton::GetCallingUid())) {
+        LOGE("UnregisterComponentClickCallback callingUid=%{public}llu mismatch with IPC calling uid",
+            static_cast<unsigned long long>(callingUid));
         resultCode = SAF_ERR_ARG_INVALID;
         return SAF_SUCCESS;
     }
-    int32_t ret = GuiCallbackRegistry::GetInstance().Unregister(sessionId);
+    int32_t ret = GuiCallbackRegistry::GetInstance().Unregister(callingUid);
     if (ret != SAF_SUCCESS) {
         LOGE("UnregisterComponentClickCallback failed, ret=%{public}d", ret);
         resultCode = ret;
         return SAF_SUCCESS;
     }
 
-    LOGI("UnregisterComponentClickCallback success, sessionId=%{public}llu",
-        static_cast<unsigned long long>(sessionId));
-    resultCode = SAF_SUCCESS;
-    return SAF_SUCCESS;
-}
-
-ErrCode StoreOperationRecord(
-    const AppInfo &callerApp,
-    const AppInfo &targetApp,
-    ControlDecision decision,
-    int32_t &resultCode)
-{
-    auto startTime = std::chrono::steady_clock::now();
-
-    if (callerApp.bundleName.empty()) {
-        LOGE("StoreOperationRecord failed, callerApp.bundleName is empty");
-        resultCode = SAF_ERR_ARG_EMPTY;
-        return SAF_SUCCESS;
-    }
-    if (targetApp.bundleName.empty()) {
-        LOGE("StoreOperationRecord failed, targetApp.bundleName is empty");
-        resultCode = SAF_ERR_ARG_EMPTY;
-        return SAF_SUCCESS;
-    }
-
-    int32_t osAccountId = INVALID_OS_ACCOUNT_ID;
-    int32_t callingUid = IPCSkeleton::GetCallingUid();
-    int32_t userId = 0;
-    if (GetOsAccountIdFromUid(callingUid, &userId)) {
-        osAccountId = userId;
-    } else {
-        LOGE("StoreOperationRecord failed to get os account id from uid=%{public}d", callingUid);
-    }
-
-    int64_t timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-
-    int32_t storeRet = store_operation_record(
-        callerApp.bundleName,
-        callerApp.index,
-        targetApp.bundleName,
-        targetApp.index,
-        static_cast<int32_t>(decision),
-        timestamp,
-        osAccountId);
-    if (storeRet != SAF_SUCCESS) {
-        LOGE("StoreOperationRecord store_operation_record failed, ret=%{public}d (logging only)", storeRet);
-        // Do not return error - logging failure does not affect the caller
-    }
-
-    auto endTime = std::chrono::steady_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime);
-    int32_t elapsedTime = static_cast<int32_t>(duration.count());
-    notify_performance_metrics(1, elapsedTime, osAccountId, rust::String("StoreOperationRecord"));
-
-    LOGI("StoreOperationRecord success, callerApp=%{public}s, targetApp=%{public}s, decision=%{public}d",
-        callerApp.bundleName.c_str(), targetApp.bundleName.c_str(), static_cast<int32_t>(decision));
+    LOGI("UnregisterComponentClickCallback success, callingUid=%{public}llu",
+        static_cast<unsigned long long>(callingUid));
     resultCode = SAF_SUCCESS;
     return SAF_SUCCESS;
 }
@@ -616,6 +578,18 @@ ErrCode StoreOperationRecord(
 ErrCode GetControlDialogBundleName(std::string &bundleName, int32_t &resultCode)
 {
     LOGI("GetControlDialogBundleName enter");
+    if (!IsPermissionDefined(CONTROL_DEVICE_PERMISSION)) {
+        LOGE("GetControlDialogBundleName permission not registered, %{public}s",
+            CONTROL_DEVICE_PERMISSION);
+        resultCode = SAF_ERR_PERMISSION_NOT_EXIST;
+        return SAF_SUCCESS;
+    }
+    if (!CheckPermission(CONTROL_DEVICE_PERMISSION)) {
+        LOGE("GetControlDialogBundleName permission denied, need %{public}s",
+            CONTROL_DEVICE_PERMISSION);
+        resultCode = SAF_ERR_PERMISSION_DENIED;
+        return SAF_SUCCESS;
+    }
     rust::String rustBundleName;
     int32_t ret = get_control_dialog_bundle_name(rustBundleName);
     if (ret != SAF_SUCCESS) {

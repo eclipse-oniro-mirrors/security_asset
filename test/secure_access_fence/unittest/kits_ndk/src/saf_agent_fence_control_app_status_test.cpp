@@ -30,8 +30,10 @@ using namespace OHOS::Security::AccessToken;
 
 namespace UnitTest::SafAgentFenceControlAppStatusTest {
 
-// Permission required by QueryControlAppStatus on the service side; without it
-// the IPC handler returns SAF_ERR_PERMISSION_DENIED instead of SAF_SUCCESS.
+// Permission required by QueryControlAppStatus / GetControlDialogBundleName on
+// the service side; without it the IPC handler returns SAF_ERR_PERMISSION_DENIED
+// (or SAF_ERR_PERMISSION_NOT_EXIST, mapped to 801 by the NAPI layer, when
+// the permission is not registered on this device form) instead of SAF_SUCCESS.
 const static std::vector<std::string> PERMISSIONS = {
     "ohos.permission.CONTROL_DEVICE",
 };
@@ -45,12 +47,24 @@ const std::string TEST_BUNDLE_NAME_B = "com.app.control.target";
 constexpr int32_t TEST_APP_INDEX = 0;
 
 // Returns true if ohos.permission.CONTROL_DEVICE is available on the current device.
-// This permission is only registered on 2in1 (PC) devices.
+// This permission is registered only on part of the device forms (2in1 today,
+// with tablet support coming up); on the other forms it is not verifiable for
+// any token.
 bool IsControlDevicePermissionAvailable()
 {
     auto tokenId = OHOS::IPCSkeleton::GetCallingTokenID();
     return AccessTokenKit::VerifyAccessToken(tokenId, "ohos.permission.CONTROL_DEVICE") ==
         PERMISSION_GRANTED;
+}
+
+// Returns true if ohos.permission.CONTROL_DEVICE is registered (defined) on the
+// current device, independent of any token grant state. When it is not
+// registered the service gates return SAF_ERR_PERMISSION_NOT_EXIST (which
+// the NAPI layer maps to 801) before the per-token grant check.
+bool IsControlDevicePermissionRegistered()
+{
+    PermissionDef permissionDef;
+    return AccessTokenKit::GetDefPermission("ohos.permission.CONTROL_DEVICE", permissionDef) == RET_SUCCESS;
 }
 } // namespace
 
@@ -113,8 +127,10 @@ HWTEST_F(SafAgentFenceControlAppStatusTest, QueryControlAppStatus_Success_001, T
     if (IsControlDevicePermissionAvailable()) {
         EXPECT_EQ(ret, SAF_SUCCESS);
         EXPECT_EQ(resultList.size(), appInfoList.size());
-    } else {
+    } else if (IsControlDevicePermissionRegistered()) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
+    } else {
+        EXPECT_EQ(ret, SAF_ERR_PERMISSION_NOT_EXIST);
     }
 }
 
@@ -135,8 +151,10 @@ HWTEST_F(SafAgentFenceControlAppStatusTest, QueryControlAppStatus_Success_Multip
     if (IsControlDevicePermissionAvailable()) {
         EXPECT_EQ(ret, SAF_SUCCESS);
         EXPECT_EQ(resultList.size(), appInfoList.size());
-    } else {
+    } else if (IsControlDevicePermissionRegistered()) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
+    } else {
+        EXPECT_EQ(ret, SAF_ERR_PERMISSION_NOT_EXIST);
     }
 }
 
@@ -155,8 +173,10 @@ HWTEST_F(SafAgentFenceControlAppStatusTest, QueryControlAppStatus_EmptyInput_001
     if (IsControlDevicePermissionAvailable()) {
         EXPECT_EQ(ret, SAF_ERR_ARG_EMPTY);
         EXPECT_TRUE(resultList.empty());
-    } else {
+    } else if (IsControlDevicePermissionRegistered()) {
         EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
+    } else {
+        EXPECT_EQ(ret, SAF_ERR_PERMISSION_NOT_EXIST);
     }
 }
 
@@ -166,6 +186,10 @@ HWTEST_F(SafAgentFenceControlAppStatusTest, QueryControlAppStatus_EmptyInput_001
  * @tc.name: GetControlDialogBundleName_Success_001
  * @tc.desc: GetControlDialogBundleName on a device where the SAF service is available;
  *           the IPC call succeeds, returns SAF_SUCCESS, and fills a non-empty bundle name.
+ *           Without ohos.permission.CONTROL_DEVICE the service gate returns
+ *           SAF_ERR_PERMISSION_DENIED (permission registered but not granted) or
+ *           SAF_ERR_PERMISSION_NOT_EXIST (permission not registered on this
+ *           device form) first.
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -173,8 +197,14 @@ HWTEST_F(SafAgentFenceControlAppStatusTest, GetControlDialogBundleName_Success_0
 {
     std::string bundleName;
     int32_t ret = SafAgentFence::GetControlDialogBundleName(bundleName);
-    EXPECT_EQ(ret, SAF_SUCCESS);
-    EXPECT_FALSE(bundleName.empty());
+    if (IsControlDevicePermissionAvailable()) {
+        EXPECT_EQ(ret, SAF_SUCCESS);
+        EXPECT_FALSE(bundleName.empty());
+    } else if (IsControlDevicePermissionRegistered()) {
+        EXPECT_EQ(ret, SAF_ERR_PERMISSION_DENIED);
+    } else {
+        EXPECT_EQ(ret, SAF_ERR_PERMISSION_NOT_EXIST);
+    }
 }
 
 } // namespace UnitTest::SafAgentFenceControlAppStatusTest

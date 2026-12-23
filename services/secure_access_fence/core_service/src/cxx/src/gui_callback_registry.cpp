@@ -19,7 +19,7 @@ namespace OHOS::Security::SAF {
 
 void GuiCallbackDeathRecipient::OnRemoteDied(const wptr<IRemoteObject> &object)
 {
-    GuiCallbackRegistry::GetInstance().RemoveByDeath(sessionId_);
+    GuiCallbackRegistry::GetInstance().RemoveByDeath(callingUid_);
 }
 
 GuiCallbackRegistry &GuiCallbackRegistry::GetInstance()
@@ -28,13 +28,13 @@ GuiCallbackRegistry &GuiCallbackRegistry::GetInstance()
     return instance;
 }
 
-int32_t GuiCallbackRegistry::Register(uint64_t sessionId, const GuiCallback &callback)
+int32_t GuiCallbackRegistry::Register(uint64_t callingUid, const GuiCallback &callback)
 {
     if (callback == nullptr) {
         return SAF_ERR_NULL_PTR;
     }
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    if (registry_.find(sessionId) != registry_.end()) {
+    if (registry_.find(callingUid) != registry_.end()) {
         return SAF_ERR_GUI_SESSION_ALREADY_EXIST;
     }
 
@@ -43,28 +43,28 @@ int32_t GuiCallbackRegistry::Register(uint64_t sessionId, const GuiCallback &cal
     if (remoteObj == nullptr) {
         return SAF_ERR_NULL_PTR;
     }
-    auto deathRecipient = sptr<GuiCallbackDeathRecipient>::MakeSptr(sessionId);
+    auto deathRecipient = sptr<GuiCallbackDeathRecipient>::MakeSptr(callingUid);
     if (deathRecipient == nullptr) {
         return SAF_ERR_NULL_PTR;
     }
     if (!remoteObj->AddDeathRecipient(deathRecipient)) {
         return SAF_ERR_NULL_PTR;
     }
-    registry_[sessionId] = callback;
-    deathRecipients_[sessionId] = deathRecipient;
+    registry_[callingUid] = callback;
+    deathRecipients_[callingUid] = deathRecipient;
     return SAF_SUCCESS;
 }
 
-int32_t GuiCallbackRegistry::Unregister(uint64_t sessionId)
+int32_t GuiCallbackRegistry::Unregister(uint64_t callingUid)
 {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    auto it = registry_.find(sessionId);
+    auto it = registry_.find(callingUid);
     if (it == registry_.end()) {
         return SAF_ERR_GUI_SESSION_NOT_FOUND;
     }
 
     // Remove the DeathRecipient before erasing the callback.
-    auto drIt = deathRecipients_.find(sessionId);
+    auto drIt = deathRecipients_.find(callingUid);
     if (drIt != deathRecipients_.end()) {
         auto remoteObj = it->second->AsObject();
         if (remoteObj != nullptr) {
@@ -76,10 +76,10 @@ int32_t GuiCallbackRegistry::Unregister(uint64_t sessionId)
     return SAF_SUCCESS;
 }
 
-GuiCallback GuiCallbackRegistry::Find(uint64_t sessionId) const
+GuiCallback GuiCallbackRegistry::Find(uint64_t callingUid) const
 {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    auto it = registry_.find(sessionId);
+    auto it = registry_.find(callingUid);
     if (it == registry_.end()) {
         return nullptr;
     }
@@ -114,7 +114,7 @@ void GuiCallbackRegistry::ResetForTesting()
     GetInstance().Clear();
 }
 
-void GuiCallbackRegistry::DropDeathRecipientForTesting(uint64_t sessionId)
+void GuiCallbackRegistry::DropDeathRecipientForTesting(uint64_t callingUid)
 {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     // Test-only seam: production code keeps registry_ and deathRecipients_ in
@@ -122,19 +122,19 @@ void GuiCallbackRegistry::DropDeathRecipientForTesting(uint64_t sessionId)
     // Unregister/Clear cannot be reached through the public API. Erasing only
     // from deathRecipients_ here desyncs the two maps on purpose. Deliberately
     // branch-free so the seam itself adds no uncovered branches.
-    deathRecipients_.erase(sessionId);
+    deathRecipients_.erase(callingUid);
 }
 
-void GuiCallbackRegistry::RemoveByDeath(uint64_t sessionId)
+void GuiCallbackRegistry::RemoveByDeath(uint64_t callingUid)
 {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    auto it = registry_.find(sessionId);
+    auto it = registry_.find(callingUid);
     if (it == registry_.end()) {
         return;
     }
     // The remote object is already dead, no need to call RemoveDeathRecipient.
     registry_.erase(it);
-    deathRecipients_.erase(sessionId);
+    deathRecipients_.erase(callingUid);
 }
 
 } // namespace OHOS::Security::SAF

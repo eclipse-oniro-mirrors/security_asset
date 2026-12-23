@@ -347,7 +347,7 @@ HWTEST_F(GuiFenceParseTest, ParseDeniedPair_IndexWithTrailingJunk_001, TestSize.
 
 // ================== HandleIpcError tests =================
 // HandleIpcError is the helper invoked by all three component-click callbacks
-// (and by RefreshDeniedPairs / AsyncStoreOperationRecord). It maps dead-object
+// (and by RefreshDeniedPairs). It maps dead-object
 // IPC results to SAF_ERR_SERVICE_UNAVAILABLE and otherwise returns the call
 // result. The proxy reference is forwarded, not dereferenced, so a null proxy
 // is sufficient to exercise every branch.

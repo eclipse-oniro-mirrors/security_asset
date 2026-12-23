@@ -70,10 +70,10 @@ bool g_registered = false;
 // Results queued by the binder thread; drained by the JS thread in CallJs.
 std::deque<ClickResultPayload> g_pendingResults;
 
-// The session id of the component click feedback channel: the uid of the
-// controller application process. The click executor reports results with the
-// same key so the SAF service can route them back to this process.
-uint64_t GetComponentClickSessionId()
+// The callingUid identifying the component click feedback channel: the uid of
+// the controller application process. The click executor reports results with
+// the same key so the SAF service can route them back to this process.
+uint64_t GetComponentClickCallingUid()
 {
     return static_cast<uint64_t>(getuid());
 }
@@ -277,12 +277,12 @@ bool GetJsCallbackArgument(const napi_env env, napi_callback_info info, napi_val
 // Caller must hold g_callbackMutex. Returns false (with a pending
 // BusinessError thrown) when the service rejected the unregister; the previous
 // callback then stays registered and the new registration must not proceed.
-bool UnregisterPreviousLocked(const napi_env env, uint64_t sessionId)
+bool UnregisterPreviousLocked(const napi_env env, uint64_t callingUid)
 {
     if (!g_registered) {
         return true;
     }
-    int32_t ret = SafGuiFence::UnregisterComponentClickCallback(sessionId);
+    int32_t ret = SafGuiFence::UnregisterComponentClickCallback(callingUid);
     if (ret == SAF_ERR_GUI_SESSION_NOT_FOUND) {
         // Service-side session already gone (e.g. service restart); the
         // local state is stale, continue with the new registration.
@@ -337,9 +337,9 @@ napi_value NapiRegisterControlComponentResultCallback(const napi_env env, napi_c
         return nullptr;
     }
 
-    uint64_t sessionId = GetComponentClickSessionId();
+    uint64_t callingUid = GetComponentClickCallingUid();
     std::lock_guard<std::mutex> lock(g_callbackMutex);
-    if (!UnregisterPreviousLocked(env, sessionId)) {
+    if (!UnregisterPreviousLocked(env, callingUid)) {
         return nullptr;
     }
 
@@ -357,7 +357,7 @@ napi_value NapiRegisterControlComponentResultCallback(const napi_env env, napi_c
         return nullptr;
     }
 
-    int32_t ret = SafGuiFence::RegisterComponentClickCallback(sessionId, stub);
+    int32_t ret = SafGuiFence::RegisterComponentClickCallback(callingUid, stub);
     if (ret != SAF_SUCCESS) {
         LOGE("NapiRegisterControlComponentResultCallback: register failed, errorCode:%{public}d, "
             "errorMessage:%{public}s, ret=%{public}d", MapExternalErrCode(ret),
@@ -370,7 +370,7 @@ napi_value NapiRegisterControlComponentResultCallback(const napi_env env, napi_c
     g_resultTsfn = tsfn;
     g_callbackStub = stub;
     g_registered = true;
-    LOGI("NapiRegisterControlComponentResultCallback: success, sessionId=%{public}" PRIu64, sessionId);
+    LOGI("NapiRegisterControlComponentResultCallback: success, callingUid=%{public}" PRIu64, callingUid);
     return GetUndefined(env);
 }
 
@@ -384,8 +384,8 @@ napi_value NapiUnregisterControlComponentResultCallback(const napi_env env, napi
         return GetUndefined(env);
     }
 
-    uint64_t sessionId = GetComponentClickSessionId();
-    int32_t ret = SafGuiFence::UnregisterComponentClickCallback(sessionId);
+    uint64_t callingUid = GetComponentClickCallingUid();
+    int32_t ret = SafGuiFence::UnregisterComponentClickCallback(callingUid);
     if (ret != SAF_SUCCESS && ret != SAF_ERR_GUI_SESSION_NOT_FOUND) {
         // Keep the local state so the caller may retry.
         LOGE("NapiUnregisterControlComponentResultCallback: unregister failed, errorCode:%{public}d, "
@@ -399,7 +399,7 @@ napi_value NapiUnregisterControlComponentResultCallback(const napi_env env, napi
         LOGW("NapiUnregisterControlComponentResultCallback: session not found at service");
     }
     ReleaseCallbackLocked();
-    LOGI("NapiUnregisterControlComponentResultCallback: success, sessionId=%{public}" PRIu64, sessionId);
+    LOGI("NapiUnregisterControlComponentResultCallback: success, callingUid=%{public}" PRIu64, callingUid);
     return GetUndefined(env);
 }
 

@@ -34,8 +34,6 @@ namespace UnitTest::GuiServiceTest {
 // ---- Mock mechanism for closed-source plugin calls ----
 static std::vector<std::string> g_mockDeniedPairs;
 static bool g_mockQuerySuccess = true;
-static bool g_mockStoreRecordSuccess = true;
-static bool g_mockStoreRecordCalled = false;
 
 static void SetMockDeniedPairs(const std::vector<std::string> &pairs)
 {
@@ -48,23 +46,10 @@ __attribute__((unused)) static void SetMockQueryFail()
     g_mockQuerySuccess = false;
 }
 
-static void SetMockStoreRecordSuccess(bool success)
-{
-    g_mockStoreRecordSuccess = success;
-    g_mockStoreRecordCalled = false;
-}
-
-static bool WasMockStoreRecordCalled()
-{
-    return g_mockStoreRecordCalled;
-}
-
 static void ResetMock()
 {
     g_mockDeniedPairs.clear();
     g_mockQuerySuccess = true;
-    g_mockStoreRecordSuccess = true;
-    g_mockStoreRecordCalled = false;
 }
 
 // ---- Service function declarations (must match secure_access_fence_service.h signatures) ----
@@ -72,7 +57,7 @@ static void ResetMock()
 // plugin call replaced by the mock above. This allows T06 tests to pass without linking the
 // full Service static library (which requires Rust cxx bridge + many external deps).
 // Note: the real Register/UnregisterComponentClickCallback additionally gate on the
-// CONTROL_DEVICE permission and on sessionId == calling uid. Those gates are intentionally
+// CONTROL_DEVICE permission and on the uid matching the IPC calling uid. Those gates are intentionally
 // omitted here because these stubs test the GuiCallbackRegistry semantics directly; the
 // gated IPC paths are covered by inner_api_test.cpp.
 
@@ -91,7 +76,7 @@ ErrCode QueryAllDeniedPairs(
 }
 
 ErrCode RegisterComponentClickCallback(
-    uint64_t sessionId,
+    uint64_t callingUid,
     const GuiCallback &callback,
     int32_t &resultCode)
 {
@@ -100,7 +85,7 @@ ErrCode RegisterComponentClickCallback(
         return SAF_SUCCESS;
     }
 
-    int32_t ret = GuiCallbackRegistry::GetInstance().Register(sessionId, callback);
+    int32_t ret = GuiCallbackRegistry::GetInstance().Register(callingUid, callback);
     if (ret != SAF_SUCCESS) {
         resultCode = ret;
         return SAF_SUCCESS;
@@ -111,11 +96,11 @@ ErrCode RegisterComponentClickCallback(
 }
 
 ErrCode ReportComponentClickDecision(
-    uint64_t sessionId,
+    uint64_t callingUid,
     const ComponentClickResult &result,
     int32_t &resultCode)
 {
-    GuiCallback callback = GuiCallbackRegistry::GetInstance().Find(sessionId);
+    GuiCallback callback = GuiCallbackRegistry::GetInstance().Find(callingUid);
     if (callback == nullptr) {
         resultCode = SAF_ERR_GUI_SESSION_NOT_FOUND;
         return SAF_SUCCESS;
@@ -133,38 +118,12 @@ ErrCode ReportComponentClickDecision(
 }
 
 ErrCode UnregisterComponentClickCallback(
-    uint64_t sessionId,
+    uint64_t callingUid,
     int32_t &resultCode)
 {
-    int32_t ret = GuiCallbackRegistry::GetInstance().Unregister(sessionId);
+    int32_t ret = GuiCallbackRegistry::GetInstance().Unregister(callingUid);
     if (ret != SAF_SUCCESS) {
         resultCode = ret;
-        return SAF_SUCCESS;
-    }
-
-    resultCode = SAF_SUCCESS;
-    return SAF_SUCCESS;
-}
-
-ErrCode StoreOperationRecord(
-    const AppInfo &callerApp,
-    const AppInfo &targetApp,
-    ControlDecision decision,
-    int32_t &resultCode)
-{
-    if (callerApp.bundleName.empty()) {
-        resultCode = SAF_ERR_ARG_EMPTY;
-        return SAF_SUCCESS;
-    }
-    if (targetApp.bundleName.empty()) {
-        resultCode = SAF_ERR_ARG_EMPTY;
-        return SAF_SUCCESS;
-    }
-
-    g_mockStoreRecordCalled = true;
-    if (!g_mockStoreRecordSuccess) {
-        // Logging failure does not affect the caller - still return SAF_SUCCESS
-        resultCode = SAF_SUCCESS;
         return SAF_SUCCESS;
     }
 
@@ -187,14 +146,6 @@ public:
     }
 
 protected:
-    AppInfo MakeAppInfo(const std::string &bundleName, int32_t index)
-    {
-        AppInfo app;
-        app.bundleName = bundleName;
-        app.index = index;
-        return app;
-    }
-
     ComponentClickResult MakeResult(const std::string &compId, bool allowed, const std::string &reason)
     {
         ComponentClickResult result;
@@ -263,38 +214,38 @@ HWTEST_F(GuiServiceTest, QueryAllDeniedPairs_003, TestSize.Level0)
 
 /**
  * @tc.name: RegisterComponentClickCallback_001
- * @tc.desc: UT-S-07: Normal registration -> SAF_SUCCESS, registry contains (sessionId -> callback).
+ * @tc.desc: UT-S-07: Normal registration -> SAF_SUCCESS, registry contains (callingUid -> callback).
  * @tc.type: FUNC
  * @tc.require:
  */
 HWTEST_F(GuiServiceTest, RegisterComponentClickCallback_001, TestSize.Level0)
 {
-    uint64_t sessionId = 1001;
+    uint64_t callingUid = 1001;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
     int32_t resultCode = -1;
-    ErrCode errCode = RegisterComponentClickCallback(sessionId, callback, resultCode);
+    ErrCode errCode = RegisterComponentClickCallback(callingUid, callback, resultCode);
     EXPECT_EQ(errCode, SAF_SUCCESS);
     EXPECT_EQ(resultCode, SAF_SUCCESS);
 }
 
 /**
  * @tc.name: RegisterComponentClickCallback_002
- * @tc.desc: UT-S-08: Duplicate sessionId -> SAF_ERR_GUI_SESSION_ALREADY_EXIST.
+ * @tc.desc: UT-S-08: Duplicate callingUid -> SAF_ERR_GUI_SESSION_ALREADY_EXIST.
  * @tc.type: FUNC
  * @tc.require:
  */
 HWTEST_F(GuiServiceTest, RegisterComponentClickCallback_002, TestSize.Level0)
 {
-    uint64_t sessionId = 1002;
+    uint64_t callingUid = 1002;
     sptr<GuiCallbackMock> callback1 = new GuiCallbackMock();
     sptr<GuiCallbackMock> callback2 = new GuiCallbackMock();
     int32_t resultCode1 = -1;
-    ErrCode errCode1 = RegisterComponentClickCallback(sessionId, callback1, resultCode1);
+    ErrCode errCode1 = RegisterComponentClickCallback(callingUid, callback1, resultCode1);
     EXPECT_EQ(errCode1, SAF_SUCCESS);
     EXPECT_EQ(resultCode1, SAF_SUCCESS);
 
     int32_t resultCode2 = -1;
-    ErrCode errCode2 = RegisterComponentClickCallback(sessionId, callback2, resultCode2);
+    ErrCode errCode2 = RegisterComponentClickCallback(callingUid, callback2, resultCode2);
     EXPECT_EQ(errCode2, SAF_SUCCESS);
     EXPECT_EQ(resultCode2, SAF_ERR_GUI_SESSION_ALREADY_EXIST);
 }
@@ -307,10 +258,10 @@ HWTEST_F(GuiServiceTest, RegisterComponentClickCallback_002, TestSize.Level0)
  */
 HWTEST_F(GuiServiceTest, RegisterComponentClickCallback_003, TestSize.Level0)
 {
-    uint64_t sessionId = 1003;
+    uint64_t callingUid = 1003;
     GuiCallback callback = nullptr;
     int32_t resultCode = -1;
-    ErrCode errCode = RegisterComponentClickCallback(sessionId, callback, resultCode);
+    ErrCode errCode = RegisterComponentClickCallback(callingUid, callback, resultCode);
     EXPECT_EQ(errCode, SAF_SUCCESS);
     EXPECT_EQ(resultCode, SAF_ERR_NULL_PTR);
 }
@@ -323,14 +274,14 @@ HWTEST_F(GuiServiceTest, RegisterComponentClickCallback_003, TestSize.Level0)
  */
 HWTEST_F(GuiServiceTest, RegisterComponentClickCallback_004, TestSize.Level0)
 {
-    uint64_t sessionId = 1004;
+    uint64_t callingUid = 1004;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
     callback->SetAsObjectNull(true);
     int32_t resultCode = -1;
-    ErrCode errCode = RegisterComponentClickCallback(sessionId, callback, resultCode);
+    ErrCode errCode = RegisterComponentClickCallback(callingUid, callback, resultCode);
     EXPECT_EQ(errCode, SAF_SUCCESS);
     EXPECT_EQ(resultCode, SAF_ERR_NULL_PTR);
-    EXPECT_TRUE(GuiCallbackRegistry::GetInstance().Find(sessionId) == nullptr);
+    EXPECT_TRUE(GuiCallbackRegistry::GetInstance().Find(callingUid) == nullptr);
 }
 
 /**
@@ -341,34 +292,34 @@ HWTEST_F(GuiServiceTest, RegisterComponentClickCallback_004, TestSize.Level0)
  */
 HWTEST_F(GuiServiceTest, RegisterComponentClickCallback_005, TestSize.Level0)
 {
-    uint64_t sessionId = 1005;
+    uint64_t callingUid = 1005;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
     callback->GetRemoteObject()->SetAddDeathRecipientFail(true);
     int32_t resultCode = -1;
-    ErrCode errCode = RegisterComponentClickCallback(sessionId, callback, resultCode);
+    ErrCode errCode = RegisterComponentClickCallback(callingUid, callback, resultCode);
     EXPECT_EQ(errCode, SAF_SUCCESS);
     EXPECT_EQ(resultCode, SAF_ERR_NULL_PTR);
-    EXPECT_TRUE(GuiCallbackRegistry::GetInstance().Find(sessionId) == nullptr);
+    EXPECT_TRUE(GuiCallbackRegistry::GetInstance().Find(callingUid) == nullptr);
 }
 
 // ============ ReportComponentClickDecision (IPC 507) ============
 
 /**
  * @tc.name: ReportComponentClickDecision_001
- * @tc.desc: UT-S-10: sessionId exists + callback transparent forwarding -> SAF_SUCCESS, A app receives callback.
+ * @tc.desc: UT-S-10: callingUid exists + callback transparent forwarding -> SAF_SUCCESS, A app receives callback.
  * @tc.type: FUNC
  * @tc.require:
  */
 HWTEST_F(GuiServiceTest, ReportComponentClickDecision_001, TestSize.Level0)
 {
-    uint64_t sessionId = 2001;
+    uint64_t callingUid = 2001;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
     int32_t regCode = -1;
-    RegisterComponentClickCallback(sessionId, callback, regCode);
+    RegisterComponentClickCallback(callingUid, callback, regCode);
 
     auto result = MakeResult("compId_001", false, "user denied");
     int32_t resultCode = -1;
-    ErrCode errCode = ReportComponentClickDecision(sessionId, result, resultCode);
+    ErrCode errCode = ReportComponentClickDecision(callingUid, result, resultCode);
     EXPECT_EQ(errCode, SAF_SUCCESS);
     EXPECT_EQ(resultCode, SAF_SUCCESS);
     EXPECT_TRUE(callback->WasCalled());
@@ -376,16 +327,16 @@ HWTEST_F(GuiServiceTest, ReportComponentClickDecision_001, TestSize.Level0)
 
 /**
  * @tc.name: ReportComponentClickDecision_002
- * @tc.desc: UT-S-11: sessionId not found -> SAF_ERR_GUI_SESSION_NOT_FOUND.
+ * @tc.desc: UT-S-11: callingUid not found -> SAF_ERR_GUI_SESSION_NOT_FOUND.
  * @tc.type: FUNC
  * @tc.require:
  */
 HWTEST_F(GuiServiceTest, ReportComponentClickDecision_002, TestSize.Level0)
 {
-    uint64_t sessionId = 9999; // not registered
+    uint64_t callingUid = 9999; // not registered
     auto result = MakeResult("compId_002", true, "allowed");
     int32_t resultCode = -1;
-    ErrCode errCode = ReportComponentClickDecision(sessionId, result, resultCode);
+    ErrCode errCode = ReportComponentClickDecision(callingUid, result, resultCode);
     EXPECT_EQ(errCode, SAF_SUCCESS);
     EXPECT_EQ(resultCode, SAF_ERR_GUI_SESSION_NOT_FOUND);
 }
@@ -398,14 +349,14 @@ HWTEST_F(GuiServiceTest, ReportComponentClickDecision_002, TestSize.Level0)
  */
 HWTEST_F(GuiServiceTest, ReportComponentClickDecision_003, TestSize.Level0)
 {
-    uint64_t sessionId = 2003;
+    uint64_t callingUid = 2003;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
     int32_t regCode = -1;
-    RegisterComponentClickCallback(sessionId, callback, regCode);
+    RegisterComponentClickCallback(callingUid, callback, regCode);
 
     auto result = MakeResult("", true, ""); // empty compId
     int32_t resultCode = -1;
-    ErrCode errCode = ReportComponentClickDecision(sessionId, result, resultCode);
+    ErrCode errCode = ReportComponentClickDecision(callingUid, result, resultCode);
     EXPECT_EQ(errCode, SAF_SUCCESS);
     EXPECT_EQ(resultCode, SAF_ERR_ARG_EMPTY);
 }
@@ -418,20 +369,20 @@ HWTEST_F(GuiServiceTest, ReportComponentClickDecision_003, TestSize.Level0)
  */
 HWTEST_F(GuiServiceTest, ReportComponentClickDecision_004, TestSize.Level0)
 {
-    uint64_t sessionId = 2004;
+    uint64_t callingUid = 2004;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
     int32_t regCode = -1;
-    RegisterComponentClickCallback(sessionId, callback, regCode);
+    RegisterComponentClickCallback(callingUid, callback, regCode);
     EXPECT_EQ(regCode, SAF_SUCCESS);
 
     // Simulate the registering process dying: the DeathRecipient fires
     // GuiCallbackDeathRecipient::OnRemoteDied -> GuiCallbackRegistry::RemoveByDeath.
     callback->GetRemoteObject()->TriggerDeath();
-    EXPECT_TRUE(GuiCallbackRegistry::GetInstance().Find(sessionId) == nullptr);
+    EXPECT_TRUE(GuiCallbackRegistry::GetInstance().Find(callingUid) == nullptr);
 
     auto result = MakeResult("compId_004", false, "denied");
     int32_t resultCode = -1;
-    ErrCode errCode = ReportComponentClickDecision(sessionId, result, resultCode);
+    ErrCode errCode = ReportComponentClickDecision(callingUid, result, resultCode);
     EXPECT_EQ(errCode, SAF_SUCCESS);
     EXPECT_EQ(resultCode, SAF_ERR_GUI_SESSION_NOT_FOUND);
 }
@@ -440,91 +391,36 @@ HWTEST_F(GuiServiceTest, ReportComponentClickDecision_004, TestSize.Level0)
 
 /**
  * @tc.name: UnregisterComponentClickCallback_001
- * @tc.desc: UT-S-14: sessionId exists -> SAF_SUCCESS, removed from registry.
+ * @tc.desc: UT-S-14: callingUid exists -> SAF_SUCCESS, removed from registry.
  * @tc.type: FUNC
  * @tc.require:
  */
 HWTEST_F(GuiServiceTest, UnregisterComponentClickCallback_001, TestSize.Level0)
 {
-    uint64_t sessionId = 3001;
+    uint64_t callingUid = 3001;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
     int32_t regCode = -1;
-    RegisterComponentClickCallback(sessionId, callback, regCode);
+    RegisterComponentClickCallback(callingUid, callback, regCode);
 
     int32_t resultCode = -1;
-    ErrCode errCode = UnregisterComponentClickCallback(sessionId, resultCode);
+    ErrCode errCode = UnregisterComponentClickCallback(callingUid, resultCode);
     EXPECT_EQ(errCode, SAF_SUCCESS);
     EXPECT_EQ(resultCode, SAF_SUCCESS);
 }
 
 /**
  * @tc.name: UnregisterComponentClickCallback_002
- * @tc.desc: UT-S-15: sessionId not found -> SAF_ERR_GUI_SESSION_NOT_FOUND.
+ * @tc.desc: UT-S-15: callingUid not found -> SAF_ERR_GUI_SESSION_NOT_FOUND.
  * @tc.type: FUNC
  * @tc.require:
  */
 HWTEST_F(GuiServiceTest, UnregisterComponentClickCallback_002, TestSize.Level0)
 {
-    uint64_t sessionId = 9999; // not registered
+    uint64_t callingUid = 9999; // not registered
     int32_t resultCode = -1;
-    ErrCode errCode = UnregisterComponentClickCallback(sessionId, resultCode);
+    ErrCode errCode = UnregisterComponentClickCallback(callingUid, resultCode);
     EXPECT_EQ(errCode, SAF_SUCCESS);
     EXPECT_EQ(resultCode, SAF_ERR_GUI_SESSION_NOT_FOUND);
-}
-
-// ============ StoreOperationRecord (IPC 509) ============
-
-/**
- * @tc.name: StoreOperationRecord_001
- * @tc.desc: UT-S-16: Valid caller + valid params + closed-source write success -> SAF_SUCCESS.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(GuiServiceTest, StoreOperationRecord_001, TestSize.Level0)
-{
-    auto callerApp = MakeAppInfo("com.app.a", 0);
-    auto targetApp = MakeAppInfo("com.app.b", 0);
-    SetMockStoreRecordSuccess(true);
-    int32_t resultCode = -1;
-    ErrCode errCode = StoreOperationRecord(callerApp, targetApp, ControlDecision::ALLOW, resultCode);
-    EXPECT_EQ(errCode, SAF_SUCCESS);
-    EXPECT_EQ(resultCode, SAF_SUCCESS);
-    EXPECT_TRUE(WasMockStoreRecordCalled());
-}
-
-/**
- * @tc.name: StoreOperationRecord_002
- * @tc.desc: UT-S-17: callerApp.bundleName is empty -> SAF_ERR_ARG_EMPTY.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(GuiServiceTest, StoreOperationRecord_002, TestSize.Level0)
-{
-    auto callerApp = MakeAppInfo("", 0);
-    auto targetApp = MakeAppInfo("com.app.b", 0);
-    int32_t resultCode = -1;
-    ErrCode errCode = StoreOperationRecord(callerApp, targetApp, ControlDecision::DENY, resultCode);
-    EXPECT_EQ(errCode, SAF_SUCCESS);
-    EXPECT_EQ(resultCode, SAF_ERR_ARG_EMPTY);
-    EXPECT_FALSE(WasMockStoreRecordCalled()); // plugin should not be called on validation failure
-}
-
-/**
- * @tc.name: StoreOperationRecord_003
- * @tc.desc: UT-S-18: Closed-source write fails -> SAF_SUCCESS (logging failure does not affect caller).
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(GuiServiceTest, StoreOperationRecord_003, TestSize.Level0)
-{
-    auto callerApp = MakeAppInfo("com.app.a", 0);
-    auto targetApp = MakeAppInfo("com.app.b", 0);
-    SetMockStoreRecordSuccess(false); // simulate closed-source write failure
-    int32_t resultCode = -1;
-    ErrCode errCode = StoreOperationRecord(callerApp, targetApp, ControlDecision::DENY, resultCode);
-    EXPECT_EQ(errCode, SAF_SUCCESS);
-    EXPECT_EQ(resultCode, SAF_SUCCESS); // logging failure should not affect return
-    EXPECT_TRUE(WasMockStoreRecordCalled());
 }
 
 // ============ SA idle-unload decision (callback registry empty/non-empty) ============
@@ -565,12 +461,12 @@ HWTEST_F(GuiServiceTest, CallbackRegistry_NonEmpty_001, TestSize.Level0)
 HWTEST_F(GuiServiceTest, CallbackRegistry_TransitionToEmpty_001, TestSize.Level0)
 {
     auto &registry = GuiCallbackRegistry::GetInstance();
-    uint64_t sessionId = 4002;
+    uint64_t callingUid = 4002;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
-    EXPECT_EQ(registry.Register(sessionId, callback), SAF_SUCCESS);
+    EXPECT_EQ(registry.Register(callingUid, callback), SAF_SUCCESS);
     EXPECT_FALSE(registry.IsEmpty());
 
-    EXPECT_EQ(registry.Unregister(sessionId), SAF_SUCCESS);
+    EXPECT_EQ(registry.Unregister(callingUid), SAF_SUCCESS);
     EXPECT_TRUE(registry.IsEmpty());
     EXPECT_TRUE(callback->GetRemoteObject()->WasRemoveDeathRecipientCalled());
 }
@@ -584,19 +480,19 @@ HWTEST_F(GuiServiceTest, CallbackRegistry_TransitionToEmpty_001, TestSize.Level0
 HWTEST_F(GuiServiceTest, CallbackRegistry_UnregisterRemovesDeathRecipient_001, TestSize.Level0)
 {
     auto &registry = GuiCallbackRegistry::GetInstance();
-    uint64_t sessionId = 4003;
+    uint64_t callingUid = 4003;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
-    ASSERT_EQ(registry.Register(sessionId, callback), SAF_SUCCESS);
+    ASSERT_EQ(registry.Register(callingUid, callback), SAF_SUCCESS);
     EXPECT_FALSE(callback->GetRemoteObject()->WasRemoveDeathRecipientCalled());
 
-    EXPECT_EQ(registry.Unregister(sessionId), SAF_SUCCESS);
+    EXPECT_EQ(registry.Unregister(callingUid), SAF_SUCCESS);
     EXPECT_TRUE(callback->GetRemoteObject()->WasRemoveDeathRecipientCalled());
     EXPECT_TRUE(registry.IsEmpty());
 }
 
 /**
  * @tc.name: CallbackRegistry_RemoveByDeathNotFound_001
- * @tc.desc: UT-S-25: RemoveByDeath on a missing session is a silent no-op.
+ * @tc.desc: UT-S-25: RemoveByDeath on a missing entry is a silent no-op.
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -617,15 +513,15 @@ HWTEST_F(GuiServiceTest, CallbackRegistry_RemoveByDeathNotFound_001, TestSize.Le
 HWTEST_F(GuiServiceTest, CallbackRegistry_RemoveByDeathRemovesEntry_001, TestSize.Level0)
 {
     auto &registry = GuiCallbackRegistry::GetInstance();
-    uint64_t sessionId = 4004;
+    uint64_t callingUid = 4004;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
-    ASSERT_EQ(registry.Register(sessionId, callback), SAF_SUCCESS);
+    ASSERT_EQ(registry.Register(callingUid, callback), SAF_SUCCESS);
     EXPECT_FALSE(registry.IsEmpty());
 
     callback->GetRemoteObject()->TriggerDeath();
     EXPECT_FALSE(callback->GetRemoteObject()->WasRemoveDeathRecipientCalled());
     EXPECT_TRUE(registry.IsEmpty());
-    EXPECT_TRUE(registry.Find(sessionId) == nullptr);
+    EXPECT_TRUE(registry.Find(callingUid) == nullptr);
 }
 
 /**
@@ -675,16 +571,16 @@ HWTEST_F(GuiServiceTest, CallbackRegistry_RegisterNullCallback_001, TestSize.Lev
 HWTEST_F(GuiServiceTest, CallbackRegistry_UnregisterNullAsObject_001, TestSize.Level0)
 {
     auto &registry = GuiCallbackRegistry::GetInstance();
-    uint64_t sessionId = 4202;
+    uint64_t callingUid = 4202;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
-    ASSERT_EQ(registry.Register(sessionId, callback), SAF_SUCCESS);
+    ASSERT_EQ(registry.Register(callingUid, callback), SAF_SUCCESS);
 
     // The remote object disappears between Register and Unregister; the detach
     // step must be skipped rather than dereferenced, and the entry still erased.
     callback->SetAsObjectNull(true);
-    EXPECT_EQ(registry.Unregister(sessionId), SAF_SUCCESS);
+    EXPECT_EQ(registry.Unregister(callingUid), SAF_SUCCESS);
     EXPECT_FALSE(callback->GetRemoteObject()->WasRemoveDeathRecipientCalled());
-    EXPECT_TRUE(registry.Find(sessionId) == nullptr);
+    EXPECT_TRUE(registry.Find(callingUid) == nullptr);
     EXPECT_TRUE(registry.IsEmpty());
 }
 
@@ -713,9 +609,9 @@ HWTEST_F(GuiServiceTest, CallbackRegistry_ClearNullAsObject_001, TestSize.Level0
 
 /**
  * @tc.name: CallbackRegistry_UnregisterWithoutDeathRecipient_001
- * @tc.desc: UT-S-31: Unregister a session whose death-recipient record was lost (bookkeeping
- *           out of sync with the session map) -> SAF_SUCCESS, the detach block is skipped via
- *           the missing-record fallback, session erased. Uses the DropDeathRecipientForTesting
+ * @tc.desc: UT-S-31: Unregister an entry whose death-recipient record was lost (bookkeeping
+ *           out of sync with the registry map) -> SAF_SUCCESS, the detach block is skipped via
+ *           the missing-record fallback, entry erased. Uses the DropDeathRecipientForTesting
  *           seam; production code keeps both maps in sync.
  * @tc.type: FUNC
  * @tc.require:
@@ -723,25 +619,25 @@ HWTEST_F(GuiServiceTest, CallbackRegistry_ClearNullAsObject_001, TestSize.Level0
 HWTEST_F(GuiServiceTest, CallbackRegistry_UnregisterWithoutDeathRecipient_001, TestSize.Level0)
 {
     auto &registry = GuiCallbackRegistry::GetInstance();
-    uint64_t sessionId = 4205;
+    uint64_t callingUid = 4205;
     sptr<GuiCallbackMock> callback = new GuiCallbackMock();
-    ASSERT_EQ(registry.Register(sessionId, callback), SAF_SUCCESS);
+    ASSERT_EQ(registry.Register(callingUid, callback), SAF_SUCCESS);
 
-    // Desync the bookkeeping: the session stays registered while its
+    // Desync the bookkeeping: the entry stays registered while its
     // death-recipient record disappears. Unregister must tolerate the
-    // inconsistency and still remove the session without detaching.
-    registry.DropDeathRecipientForTesting(sessionId);
-    EXPECT_EQ(registry.Unregister(sessionId), SAF_SUCCESS);
+    // inconsistency and still remove the entry without detaching.
+    registry.DropDeathRecipientForTesting(callingUid);
+    EXPECT_EQ(registry.Unregister(callingUid), SAF_SUCCESS);
     EXPECT_FALSE(callback->GetRemoteObject()->WasRemoveDeathRecipientCalled());
-    EXPECT_TRUE(registry.Find(sessionId) == nullptr);
+    EXPECT_TRUE(registry.Find(callingUid) == nullptr);
     EXPECT_TRUE(registry.IsEmpty());
 }
 
 /**
  * @tc.name: CallbackRegistry_ClearWithoutDeathRecipient_001
- * @tc.desc: UT-S-32: Clear with one session whose death-recipient record was lost -> the
- *           desynced session skips detach via the missing-record fallback, the healthy one
- *           is still detached, both sessions erased.
+ * @tc.desc: UT-S-32: Clear with one entry whose death-recipient record was lost -> the
+ *           desynced entry skips detach via the missing-record fallback, the healthy one
+ *           is still detached, both entries erased.
  * @tc.type: FUNC
  * @tc.require:
  */

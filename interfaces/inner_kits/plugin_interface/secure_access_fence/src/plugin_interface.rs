@@ -59,8 +59,6 @@ pub enum EventType {
     QueryControlAppStatus = 11,
     /// Query all denied app-pairs for simulated click control (full list query)
     QueryAllDeniedPairs = 12,
-    /// Store operation record for simulated click control
-    StoreOperationRecord = 13,
     /// Get control dialog bundle name from closed-source side
     GetControlDialogBundleName = 14,
 }
@@ -293,35 +291,6 @@ pub struct QueryAllDeniedPairsKeys {
 pub const QUERY_ALL_DENIED_PAIRS_KEYS: QueryAllDeniedPairsKeys = QueryAllDeniedPairsKeys {
     os_account_id: "osAccountId",
     denied_pairs: "DeniedPairs",
-};
-
-/// Store operation record parameter keys for StoreOperationRecord EventType.
-pub struct StoreOperationRecordKeys {
-    /// The caller application bundle name (input)
-    pub caller_bundle_name: &'static str,
-    /// The caller application index (input)
-    pub caller_index: &'static str,
-    /// The target application bundle name (input)
-    pub target_bundle_name: &'static str,
-    /// The target application index (input)
-    pub target_index: &'static str,
-    /// The control decision (input, 0=ALLOW, 1=DENY)
-    pub decision: &'static str,
-    /// The timestamp in milliseconds (input)
-    pub timestamp: &'static str,
-    /// The OS account ID (input)
-    pub os_account_id: &'static str,
-}
-
-/// StoreOperationRecordKeys constant for StoreOperationRecord EventType.
-pub const STORE_OPERATION_RECORD_KEYS: StoreOperationRecordKeys = StoreOperationRecordKeys {
-    caller_bundle_name: "CallerBundleName",
-    caller_index: "CallerIndex",
-    target_bundle_name: "TargetBundleName",
-    target_index: "TargetIndex",
-    decision: "Decision",
-    timestamp: "Timestamp",
-    os_account_id: "osAccountId",
 };
 
 /// GetControlDialogBundleName parameter keys for GetControlDialogBundleName EventType.

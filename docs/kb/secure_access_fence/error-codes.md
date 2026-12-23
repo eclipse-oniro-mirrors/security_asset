@@ -1,7 +1,7 @@
 # SAF 错误码参考 Context
 
 > 文档版本：v1.0
-> 更新时间：2026-10-13
+> 更新时间：2026-12-21
 > 来源：`interfaces/inner_kits/c/secure_access_fence/common/inc/saf_result_defs.h`、`frameworks/secure_access_fence/definition/src/lib.rs`
 
 ## 定位
@@ -35,7 +35,6 @@ SAF 错误码采用 `模块类型 | 错误序号` 的组合编码方式，模块
 | `IPC` | 0x10000 | IPC 通信 |
 | `BMS` | 0x11000 | Bundle Manager |
 | `SAMGR` | 0x12000 | Service Manager |
-| `THREAD_POOL` | 0x13000 | 线程池 |
 | `OS_ACCOUNT` | 0x14000 | 系统账号 |
 | `ACCESS_TOKEN` | 0x15000 | 权限令牌 |
 | `HUKS` | 0x17000 | 通用密钥库 |
@@ -95,6 +94,7 @@ SAF 错误码采用 `模块类型 | 错误序号` 的组合编码方式，模块
 |------|------|------|
 | `SAF_ERR_PERMISSION_DENIED` | 0x32001 | 权限被拒绝 |
 | `SAF_ERR_NOT_SYSTEM_APP` | 0x32002 | 非系统应用 |
+| `SAF_ERR_PERMISSION_NOT_EXIST` | 0x32003 | 权限未在当前设备注册（NAPI 层映射为 801） |
 
 ### CRYPTO 模块错误码（0x18000 | N）
 
@@ -172,6 +172,7 @@ SAF 错误码采用 `模块类型 | 错误序号` 的组合编码方式，模块
 ### 开发排查
 
 - 遇到 `0x32001` → SAF 权限拒绝 → 检查 `access_token_wrapper.cpp` 权限声明
+- 遇到 `0x32003` → 权限未在当前设备注册（CONTROL_DEVICE 目前仅在部分设备形态注册：2in1 已支持，平板即将支持，其余形态没有该权限定义）→ NAPI 层按 `MapErrorCode` 映射为 801（Capability not supported）
 - 遇到 `0x22002` → 设备锁屏 → 检查 `screen_lock_wrapper.cpp` 锁屏状态
 
 ## 开发要点

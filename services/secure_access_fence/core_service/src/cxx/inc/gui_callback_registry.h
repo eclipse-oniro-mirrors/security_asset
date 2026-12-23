@@ -32,23 +32,23 @@ namespace OHOS::Security::SAF {
 /**
  * @brief DeathRecipient that cleans up callbacks when the registering process dies.
  *
- * When OnRemoteDied fires, the dead session's entry is removed from
+ * When OnRemoteDied fires, the dead caller's entry is removed from
  * GuiCallbackRegistry so the SA can unload normally.
  */
 class GuiCallbackDeathRecipient : public IRemoteObject::DeathRecipient {
 public:
-    explicit GuiCallbackDeathRecipient(uint64_t sessionId) : sessionId_(sessionId) {}
+    explicit GuiCallbackDeathRecipient(uint64_t callingUid) : callingUid_(callingUid) {}
     ~GuiCallbackDeathRecipient() override = default;
     void OnRemoteDied(const wptr<IRemoteObject> &object) override;
 
 private:
-    uint64_t sessionId_;
+    uint64_t callingUid_;
 };
 
 /**
  * @brief Registry for component click decision callbacks (IPC 506/507/508).
  *
- * Maintains a mapping from sessionId to IGuiCallback proxy. Used by the Service
+ * Maintains a mapping from callingUid to IGuiCallback proxy. Used by the Service
  * layer to route ReportComponentClickDecision (IPC 507) back to the A app that
  * registered the callback via RegisterComponentClickCallback (IPC 506).
  *
@@ -68,34 +68,34 @@ public:
     static GuiCallbackRegistry &GetInstance();
 
     /**
-     * @brief Register a callback for a session ID.
+     * @brief Register a callback for a calling UID.
      *
      * Registers a DeathRecipient on the callback's IRemoteObject so that the
      * entry is automatically removed if the registering process dies.
      *
-     * @param sessionId The session ID identifying the feedback channel.
+     * @param callingUid The calling UID identifying the feedback channel.
      * @param callback The IGuiCallback proxy from the A app.
-     * @return SAF_SUCCESS on success, SAF_ERR_GUI_SESSION_ALREADY_EXIST if sessionId already registered,
+     * @return SAF_SUCCESS on success, SAF_ERR_GUI_SESSION_ALREADY_EXIST if callingUid already registered,
      *         SAF_ERR_NULL_PTR if callback is null.
      */
-    int32_t Register(uint64_t sessionId, const GuiCallback &callback);
+    int32_t Register(uint64_t callingUid, const GuiCallback &callback);
 
     /**
-     * @brief Unregister a callback by session ID.
+     * @brief Unregister a callback by calling UID.
      *
      * Also removes the DeathRecipient from the callback's IRemoteObject.
      *
-     * @param sessionId The session ID to remove.
-     * @return SAF_SUCCESS on success, SAF_ERR_GUI_SESSION_NOT_FOUND if sessionId not found.
+     * @param callingUid The calling UID to remove.
+     * @return SAF_SUCCESS on success, SAF_ERR_GUI_SESSION_NOT_FOUND if callingUid not found.
      */
-    int32_t Unregister(uint64_t sessionId);
+    int32_t Unregister(uint64_t callingUid);
 
     /**
-     * @brief Find a callback by session ID.
-     * @param sessionId The session ID to look up.
+     * @brief Find a callback by calling UID.
+     * @param callingUid The calling UID to look up.
      * @return The callback proxy, or nullptr if not found.
      */
-    GuiCallback Find(uint64_t sessionId) const;
+    GuiCallback Find(uint64_t callingUid) const;
 
     /**
      * @brief Check whether the registry is empty (no callbacks registered).
@@ -118,8 +118,8 @@ public:
     static void ResetForTesting();
 
     /**
-     * @brief Drop the death-recipient bookkeeping for one session, leaving the
-     *        session itself registered.
+     * @brief Drop the death-recipient bookkeeping for one calling uid, leaving the
+     *        callback itself registered.
      *
      * Production code keeps registry_ and deathRecipients_ in sync, so the
      * missing-record fallbacks in Unregister/Clear are unreachable through the
@@ -127,19 +127,19 @@ public:
      * exercise those fallbacks. Intended for unit tests only; must not be called
      * from production code.
      *
-     * @param sessionId The session whose death-recipient record is dropped.
+     * @param callingUid The calling uid whose death-recipient record is dropped.
      */
-    void DropDeathRecipientForTesting(uint64_t sessionId);
+    void DropDeathRecipientForTesting(uint64_t callingUid);
 
     /**
-     * @brief Remove a callback by session ID, called from DeathRecipient.
+     * @brief Remove a callback by calling UID, called from DeathRecipient.
      *
      * Unlike Unregister, this does not attempt to RemoveDeathRecipient (the
      * remote object is already dead). It also removes the death recipient entry.
      *
-     * @param sessionId The session ID to remove.
+     * @param callingUid The calling UID to remove.
      */
-    void RemoveByDeath(uint64_t sessionId);
+    void RemoveByDeath(uint64_t callingUid);
 
 private:
     GuiCallbackRegistry() = default;

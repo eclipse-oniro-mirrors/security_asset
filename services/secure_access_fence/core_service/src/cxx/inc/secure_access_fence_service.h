@@ -101,51 +101,37 @@ ErrCode QueryAllDeniedPairs(
     int32_t &resultCode);
 
 /**
- * @brief Register a component click decision callback by session ID (IPC 506).
- * @param sessionId The session ID identifying the feedback channel.
+ * @brief Register a component click decision callback by calling UID (IPC 506).
+ * @param callingUid The calling UID identifying the feedback channel.
  * @param callback The IGuiCallback proxy from the A app.
  * @param resultCode Output business result code.
  * @return Returns ErrCode (always success, business result in resultCode).
  */
 ErrCode RegisterComponentClickCallback(
-    uint64_t sessionId,
+    uint64_t callingUid,
     const GuiCallback &callback,
     int32_t &resultCode);
 
 /**
  * @brief Report a component click decision result (IPC 507).
- * @param sessionId The session ID identifying the feedback channel.
+ * @param callingUid The calling UID identifying the feedback channel.
  * @param result The component click decision result.
  * @param resultCode Output business result code.
  * @return Returns ErrCode (always success, business result in resultCode).
  */
 ErrCode ReportComponentClickDecision(
-    uint64_t sessionId,
+    uint64_t callingUid,
     const ComponentClickResult &result,
     int32_t &resultCode);
 
 /**
- * @brief Unregister a component click callback by session ID (IPC 508).
- * @param sessionId The session ID to remove.
+ * @brief Unregister a component click callback by calling UID (IPC 508).
+ * @param callingUid The calling UID to remove.
  * @param resultCode Output business result code.
  * @return Returns ErrCode (always success, business result in resultCode).
  */
 ErrCode UnregisterComponentClickCallback(
-    uint64_t sessionId,
-    int32_t &resultCode);
-
-/**
- * @brief Store an operation record for simulated click control (IPC 509).
- * @param callerApp The caller app (A app) information.
- * @param targetApp The target app (B app) information.
- * @param decision The control decision result.
- * @param resultCode Output business result code.
- * @return Returns ErrCode (always success, business result in resultCode).
- */
-ErrCode StoreOperationRecord(
-    const AppInfo &callerApp,
-    const AppInfo &targetApp,
-    ControlDecision decision,
+    uint64_t callingUid,
     int32_t &resultCode);
 
 /**
