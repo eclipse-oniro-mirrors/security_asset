@@ -8,9 +8,9 @@
 |------|-------|
 | Change ID | 20260905541319 |
 | Feature | FEAT-20260905541319（任务级身份凭证支撑 Agent 长时/定时任务在锁屏下执行） |
-| Base / Head | `7e1109015c5941f014d9cf0421f528351a3b9c07` / 当前工作区（评审基线 `fc582502b877fc00a5cf4968056173fa916d8bfa`，评审后演进：`0043bc2c` 周期 scheduled authToken、`a8013545`/`a9d045da` 参数与序列化调整及其收口回退） |
-| 实际范围 | 代码文件（跨 TASK-1~5，实现提交 cd731e5b + fc582502 + 0043bc2c 及后续收口） |
-| Review Date | 2026-10-24（基线评审）/ 2026-11-19（文档按现行实现刷新） |
+| Base / Head | `7e1109015c5941f014d9cf0421f528351a3b9c07` / 当前工作区（评审基线 `fc582502b877fc00a5cf4968056173fa916d8bfa`，评审后演进：`0043bc2c` 周期 scheduled authToken、`a8013545`/`a9d045da` 参数与序列化调整及其收口回退；TASK-6 检视意见修复 7 项，工作区待提交） |
+| 实际范围 | 代码文件（跨 TASK-1~5，实现提交 cd731e5b + fc582502 + 0043bc2c 及后续收口；TASK-6 工作区修复 6 文件） |
+| Review Date | 2026-10-24（基线评审）/ 2026-11-19（文档按现行实现刷新）/ 2026-12-21（TASK-6 检视意见修复） |
 
 ## Evidence Index
 
@@ -37,6 +37,7 @@
 | D-3 | 磁盘 authToken 明文存储分类分级复核 | Minor | 计划内（threat-model COMP-001 闭环） | Lin Shen |
 | T-1 | 插件 `GetAtlPermissionPolicy` 闭源仓契约最终确认 | Minor | 计划内（TASK-4 跟进） | Lin Shen |
 | T-2 | 评审后演进：周期 scheduled authToken（`0043bc2c`）——DELAYED 先 Redeem 兑换再校验、检索分流、RequestToolPermissions authToken 校验、DELAYED 挑战比较改为 redeem challenge vs VerifyAuthToken challenge；caller 参数统一 uid、challenge/authToken IPC 载荷定稿 `List<int>` i32 逐元素 | — | 已实现（spec/design/plan 已同步刷新） | Lin Shen |
+| T-3 | TASK-6 检视意见修复（7 项质量加固，工作区待提交）：时间获取收敛、executeType 魔法数字、identity 常数时间比对、过期删除失败日志、challenge 文件读锁与磁盘消费原子化（take_challenge_file）、父目录权限失败日志、LRU 查找零分配 | — | 代码已修改；编译/回归 fresh evidence 待构建机（execution-plan 偏差表 TASK-6 行） | Lin Shen |
 
 ## Final Decision
 

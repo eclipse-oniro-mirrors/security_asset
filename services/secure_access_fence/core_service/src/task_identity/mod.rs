@@ -34,7 +34,7 @@ use crate::ticket_operation::{
     generate_random_bytes, verify_hmac_sha256,
 };
 use constants::{
-    CHALLENGE_SIZE, COMBINED_CHALLENGE_SIZE, MS_PER_SEC, MAX_TASK_ATTRIBUTES_SIZE,
+    CHALLENGE_SIZE, COMBINED_CHALLENGE_SIZE, MAX_TASK_ATTRIBUTES_SIZE,
     INITIAL_WAKE_UP_FILE_PREFIX, INITIAL_WAKE_UP_FILENAME_DOMAIN, NO_LIMIT_ALLOWABLE_DURATION,
     DEFAULT_ALLOWABLE_DURATION, IAM_INFINITE_DURATION_MS, TOKEN_TYPE_SCHEDULED_AUTH,
 };
@@ -120,21 +120,25 @@ fn probe_auth_token_type(auth_token: &[u8]) -> Result<i32> {
     Ok(result.token_type)
 }
 
+/// Current epoch time in seconds (CLOCK_REALTIME). Single source shared by
+/// expire computation, verification and disk cleanup (replaces the three
+/// former inline `system_time_in_millis` duplicates).
+fn now_epoch_sec() -> Result<u64> {
+    saf_utils::system_time_in_seconds().map_err(|e| {
+        logw!("[task_identity] get system time failed: {}", e.msg);
+        macros_lib::log_and_into_saf_error!(ErrCode::GeneralError, "get system time failed")
+    })
+}
+
 /// Computes absolute expiration time (epoch seconds).
 /// -1 means never expires; positive duration is added to current time.
 fn compute_task_expire_sec(task_expire_time: i32) -> Result<i64> {
     if task_expire_time == -1 {
         return Ok(-1);
     }
-    let now_sec = match saf_utils::system_time_in_millis() {
-        Ok(ms) => match i64::try_from(ms / MS_PER_SEC) {
-            Ok(v) => v,
-            Err(_) => return macros_lib::log_throw_error!(ErrCode::GeneralError, "system time overflow i64"),
-        },
-        Err(_) => {
-            return macros_lib::log_throw_error!(ErrCode::GeneralError, "get system time failed");
-        }
-    };
+    let now_sec = i64::try_from(now_epoch_sec()?).map_err(|_| {
+        macros_lib::log_and_into_saf_error!(ErrCode::GeneralError, "system time overflow i64")
+    })?;
     now_sec.checked_add(task_expire_time as i64).ok_or_else(|| {
         macros_lib::SAFError::new(ErrCode::InvalidArgument,
             format!("taskExpireTime overflow: now={} + expire={}", now_sec, task_expire_time))
@@ -143,8 +147,10 @@ fn compute_task_expire_sec(task_expire_time: i32) -> Result<i64> {
 
 /// Builds the task attributes JSON that is embedded into the task identity and covered by HMAC.
 /// `caller` is the generating application's uid.
-fn build_task_attributes(info: &TaskIdentityInfo, caller: u32, atl: u32) -> Result<String> {
-    let task_expire_sec = compute_task_expire_sec(info.task_expire_time)?;
+/// `task_expire_sec` is the absolute expiration (epoch seconds) computed once by
+/// the caller so the JSON field and the stored record never diverge across a
+/// second boundary.
+fn build_task_attributes(info: &TaskIdentityInfo, caller: u32, atl: u32, task_expire_sec: i64) -> Result<String> {
     let mut builder = JsonBuilder::new();
     builder.add_string(K::TASK_ID, &info.task_id);
     builder.add_string(JSON_KEY_CALLER_UID, &caller.to_string());
@@ -289,7 +295,8 @@ pub fn generate_task_identity(
         atl = verify_iam_and_get_challenge(os_account_id, caller, info)?;
     }
 
-    let task_attributes = build_task_attributes(info, caller, atl)?;
+    let task_expire_sec = compute_task_expire_sec(info.task_expire_time)?;
+    let task_attributes = build_task_attributes(info, caller, atl, task_expire_sec)?;
     if task_attributes.len() > MAX_TASK_ATTRIBUTES_SIZE {
         return macros_lib::log_throw_error!(ErrCode::InvalidArgument,
             "taskAttributes too large: {} > {}", task_attributes.len(), MAX_TASK_ATTRIBUTES_SIZE);
@@ -298,7 +305,6 @@ pub fn generate_task_identity(
     let (identity, challenge_b64) = compute_identity_and_challenge(
         os_account_id, caller, &task_attributes, &info.task_id)?;
 
-    let task_expire_sec = compute_task_expire_sec(info.task_expire_time)?;
     let record = TaskIdentityRecord {
         task_attributes: task_attributes.clone(),
         identity: identity.clone(),
@@ -400,21 +406,19 @@ pub(crate) fn fetch_record_and_verify(
 
     let record = global_task_identity_store().get_task_record(os_account_id, caller, task_id)?;
 
-    let now_sec = match saf_utils::system_time_in_millis() {
-        Ok(ms) => ms / MS_PER_SEC,
-        Err(e) => {
-            logw!("[task_identity] get system time failed: {}", e.msg);
-            return macros_lib::log_throw_error!(ErrCode::GeneralError, "get system time failed");
-        }
-    };
+    let now_sec = now_epoch_sec()?;
     // task_expire_sec == -1 means never expires.
     // -1i64 as u64 = u64::MAX, so now_sec > u64::MAX is always false → never expires.
     if now_sec > record.task_expire_sec as u64 {
-        // Async delete: memory first, then disk file
+        // Async delete: memory first, then disk file. Fire-and-forget on purpose
+        // (the expired check already failed the request); deletion failures are
+        // logged for observability and retried on the next expired access.
         let os_id = os_account_id;
         let task_id_owned = task_id.to_string();
         ylong_runtime::spawn_blocking(move || {
-            let _ = global_task_identity_store().delete_task_entry(os_id, caller, &task_id_owned);
+            if let Err(e) = global_task_identity_store().delete_task_entry(os_id, caller, &task_id_owned) {
+                logw!("[task_identity] delete expired task entry failed, err={}", e.code);
+            }
         });
         return macros_lib::log_throw_error!(ErrCode::TaskIdentityExpired, "task identity expired");
     }
@@ -425,8 +429,14 @@ pub(crate) fn fetch_record_and_verify(
 }
 
 /// Compares a verified record against presented identity + challenge.
+/// Both values are credential secrets (identity = base64(HMAC), challenge =
+/// base64(challenge1 + challenge2)), so the comparison uses the constant-time
+/// helper — consistent with the pending-challenge comparison in this module.
+/// Both results are computed before combining to avoid short-circuit leakage.
 pub(crate) fn check_task_identity_match(record: &TaskIdentityRecord, identity: &str, challenge: &str) -> Result<()> {
-    if record.identity != identity || record.challenge != challenge {
+    let identity_match = constant_time_eq(record.identity.as_bytes(), identity.as_bytes())?;
+    let challenge_match = constant_time_eq(record.challenge.as_bytes(), challenge.as_bytes())?;
+    if !identity_match || !challenge_match {
         return macros_lib::log_throw_error!(ErrCode::TaskIdentityMismatch, "task identity mismatched");
     }
     Ok(())
