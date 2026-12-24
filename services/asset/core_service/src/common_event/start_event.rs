@@ -15,13 +15,18 @@
 
 //! This module is used to handle start event.
 
-use std::{collections::HashMap, ptr::null};
+use std::{collections::HashMap, ptr::null, sync::Mutex, time::Instant};
 
 use asset_common::{AutoCounter, ConstAssetBlob, ConstAssetBlobArray, TaskManager, GROUP_SEPARATOR, get_user_id};
 use asset_definition::{macros_lib, ErrCode, Result};
 use asset_file_operator::de_operator::delete_user_de_dir;
+use asset_ipc::{SA_ID, ipc_err_handle};
 use asset_log::{loge, logi, logw};
+use ipc::parcel::MsgParcel;
+use lazy_static::lazy_static;
+use samgr::manage::SystemAbilityManager;
 use system_ability_fwk::cxx_share::SystemAbilityOnDemandReason;
+use ylong_json::from_reader;
 
 use crate::{common_event::listener, unload_sa, unload_sa_with_delay, DELAYED_UNLOAD_TIME_FOR_COMMON_EVENT_IN_SEC, PackageInfo, PackageInfoFfi, WantParser};
 
@@ -304,10 +309,66 @@ fn handle_package_added(want: &HashMap<String, String>) {
     };
 }
 
+/// Handle a removed user: drop its DE directory and notify the C++ layer
+/// (the CommonEventData code field carries the removed user id, cached by
+/// samgr in the extra data).
+fn handle_user_removed(code: i32) {
+    logi!("on_start by user remove");
+    if let Err(e) = delete_user_de_dir(code) {
+        loge!("[FATAL]Delete user DE directory failed on start event, err:[{}]", e.code);
+    }
+    listener::notify_on_user_removed(code);
+}
+
+/// Handle the restore-start event: the want map carries the user id, the
+/// bundle name and the app index of the restored app.
+fn handle_restore_start(want: &HashMap<String, String>) {
+    let user_id = match want.get(USER_ID) {
+        Some(v) => match v.parse::<i32>() {
+            Ok(parsed_value) => parsed_value,
+            Err(_) => {
+                loge!("[FATAL]Get restore app info failed, failed to parse user_id");
+                return;
+            },
+        },
+        None => {
+            loge!("[FATAL]Get restore app info failed, get userId fail");
+            return;
+        },
+    };
+    let Some(bundle_name) = want.get(BUNDLE_NAME) else {
+        loge!("[FATAL]Get restore app info failed, get bundle name failed.");
+        return;
+    };
+    let mut bundle_name = bundle_name.clone();
+    bundle_name.push('\0');
+    let app_index = match want.get(APP_RESTORE_INDEX) {
+        Some(v) => match v.parse::<i32>() {
+            Ok(parsed_value) => parsed_value,
+            Err(_) => {
+                loge!("[FATAL]Get restore app info failed, failed to parse appIndex");
+                return;
+            },
+        },
+        None => {
+            loge!("[FATAL]Get restore app info failed, failed to get appIndex");
+            return;
+        },
+    };
+    listener::on_app_restore(user_id, bundle_name.as_ptr(), app_index);
+}
+
 fn process_common_event_async(reason: SystemAbilityOnDemandReason) {
     let _counter_user = AutoCounter::new();
     let reason_name: String = reason.name;
     if reason_name == "load" {
+        return;
+    }
+    // The reason path and the drain may deliver the same cached event: the
+    // first claimer processes it (once per SA process; a restart resets the
+    // set and re-consumes, the handlers are idempotent and panic-free).
+    if reason.extra_data_id > 0 && mark_extra_data_drained(reason.extra_data_id) {
+        logi!("Skip the common event already consumed, id:{}.", reason.extra_data_id);
         return;
     }
     if reason_name == "usual.event.PACKAGE_REMOVED" || reason_name == "usual.event.SANDBOX_PACKAGE_REMOVED" {
@@ -320,48 +381,11 @@ fn process_common_event_async(reason: SystemAbilityOnDemandReason) {
         let want = reason.extra_data.want();
         handle_package_added(&want);
     } else if reason_name == "usual.event.USER_REMOVED" {
-        logi!("on_start by user remove");
-        if let Err(e) = delete_user_de_dir(reason.extra_data.code) {
-            loge!("[FATAL]Delete user DE directory failed on start event, err:[{}]", e.code);
-        }
-        listener::notify_on_user_removed(reason.extra_data.code);
+        handle_user_removed(reason.extra_data.code);
     } else if reason_name == "usual.event.CHARGING" {
         listener::on_charging();
     } else if reason_name == "usual.event.RESTORE_START" {
-        let want = reason.extra_data.want();
-        let user_id = match want.get(USER_ID) {
-            Some(v) => match v.parse::<i32>() {
-                Ok(parsed_value) => parsed_value,
-                Err(_) => {
-                    loge!("[FATAL]Get restore app info failed, failed to parse user_id");
-                    return;
-                },
-            },
-            None => {
-                loge!("[FATAL]Get restore app info failed, get userId fail");
-                return;
-            },
-        };
-        let Some(bundle_name) = want.get(BUNDLE_NAME) else {
-            loge!("[FATAL]Get restore app info failed, get bundle name failed.");
-            return;
-        };
-        let mut bundle_name = bundle_name.clone();
-        bundle_name.push('\0');
-        let app_index = match want.get(APP_RESTORE_INDEX) {
-            Some(v) => match v.parse::<i32>() {
-                Ok(parsed_value) => parsed_value,
-                Err(_) => {
-                    loge!("[FATAL]Get restore app info failed, failed to parse appIndex");
-                    return;
-                },
-            },
-            None => {
-                loge!("[FATAL]Get restore app info failed, failed to get appIndex");
-                return;
-            },
-        };
-        listener::on_app_restore(user_id, bundle_name.as_ptr(), app_index);
+        handle_restore_start(&reason.extra_data.want());
     } else if reason_name == "usual.event.USER_UNLOCKED" {
         listener::on_user_unlocked(reason.extra_data.code);
     } else if reason_name == "loopevent" {
@@ -379,11 +403,149 @@ fn process_common_event_async(reason: SystemAbilityOnDemandReason) {
     logi!("Finish handle common event. [{}]", reason_name);
 }
 
+/// The data-critical common events drained from the samgr cache at every
+/// SA start, right after the CES subscription: a listed event either
+/// arrives via CES or is recovered here (TTL 5 minutes). Keep in sync
+/// with the sa_profile commonevent list.
+const CACHED_EVENT_NAMES: [&str; 6] = [
+    "usual.event.PACKAGE_REMOVED",
+    "usual.event.SANDBOX_PACKAGE_REMOVED",
+    "usual.event.PACKAGE_UNINSTALLED_DATA_CLEARED",
+    "usual.event.PACKAGE_ADDED",
+    "usual.event.USER_REMOVED",
+    "usual.event.RESTORE_START",
+];
+
+/// The samgr cache lifetime: drained ids are remembered for the same
+/// duration (the cache is not cleared on read).
+const DRAINED_ID_TTL_AS_SECS: u64 = 300;
+
+/// The parcelable protocol non-null flag (the ipc crate constant is not
+/// exported).
+const PARCELABLE_NON_NULL_FLAG: i32 = 1;
+
+lazy_static! {
+    static ref DRAINED_EXTRA_DATA_IDS: Mutex<HashMap<i64, Instant>> = Mutex::new(HashMap::new());
+}
+
+/// Remember a drained event id and tell whether it was already drained
+/// within the TTL (the handlers are idempotent; this removes duplicates).
+fn mark_extra_data_drained(extra_data_id: i64) -> bool {
+    let mut drained = DRAINED_EXTRA_DATA_IDS.lock().unwrap_or_else(|e| e.into_inner());
+    drained.retain(|_, instant| instant.elapsed().as_secs() < DRAINED_ID_TTL_AS_SECS);
+    drained.insert(extra_data_id, Instant::now()).is_some()
+}
+
+/// Fetch the cached extra data of one event from samgr: the parcelable
+/// layout is [i32 flag][i32 code][String data][String want json] (the
+/// proxy consumed the result code) and the flat want json is deserialized
+/// via ylong_json. The safwk Deserialize impl is not linked (its symbol
+/// is missing from libsystem_ability_fwk.dylib), and the binding name
+/// carries an upstream typo (date, not data).
+fn fetch_cached_event_data(extra_data_id: i64) -> Result<(i32, HashMap<String, String>)> {
+    let mut parcel = MsgParcel::new();
+    let ret = SystemAbilityManager::get_on_demand_reason_extra_date(extra_data_id, &mut parcel);
+    if ret != 0 {
+        return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
+            ErrCode::IpcError, "[FATAL]Get cached event extra data failed, id:{}, ret:{}.",
+            extra_data_id, ret);
+    }
+    let (code, want_json) = read_extra_data_parcel(&mut parcel)?;
+    match from_reader(want_json.as_bytes()) {
+        Ok(want_map) => Ok((code, want_map)),
+        Err(_) => macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
+            ErrCode::IpcError, "[FATAL]Parse cached event want failed, id:{}.", extra_data_id),
+    }
+}
+
+/// Read the parcelable fields [flag][code][data][want json]; the data
+/// field is unused and skipped.
+fn read_extra_data_parcel(parcel: &mut MsgParcel) -> Result<(i32, String)> {
+    let flag: i32 = parcel.read::<i32>().map_err(ipc_err_handle)?;
+    if flag != PARCELABLE_NON_NULL_FLAG {
+        return macros_lib::log_throw_error!(macros_lib::hisysevent::function!(),
+            ErrCode::IpcError, "[FATAL]Cached event extra data is null, flag:{}.", flag);
+    }
+    let code: i32 = parcel.read::<i32>().map_err(ipc_err_handle)?;
+    let _data: String = parcel.read::<String>().map_err(ipc_err_handle)?;
+    let want_json: String = parcel.read::<String>().map_err(ipc_err_handle)?;
+    Ok((code, want_json))
+}
+
+/// Dispatch one cached event to the regular handlers; the code is the
+/// CommonEventData code field (e.g. the removed user id).
+fn dispatch_cached_event(event_name: &str, code: i32, want: &HashMap<String, String>) {
+    if event_name == "usual.event.PACKAGE_REMOVED" || event_name == "usual.event.SANDBOX_PACKAGE_REMOVED" {
+        handle_package_removed(want);
+    } else if event_name == "usual.event.PACKAGE_UNINSTALLED_DATA_CLEARED" {
+        handle_uninstall_data_cleared(want);
+    } else if event_name == "usual.event.PACKAGE_ADDED" {
+        handle_package_added(want);
+    } else if event_name == "usual.event.USER_REMOVED" {
+        handle_user_removed(code);
+    } else if event_name == "usual.event.RESTORE_START" {
+        handle_restore_start(want);
+    }
+}
+
+/// Drain the cached events of one event name: pull the extra data id list
+/// from samgr and dispatch each one.
+fn drain_one_cached_event(event_name: &str) {
+    let mut extra_data_ids: Vec<i64> = Vec::new();
+    let ret = SystemAbilityManager::get_common_event_extra_data_id_list(SA_ID, &mut extra_data_ids, event_name);
+    if ret != 0 {
+        loge!("[FATAL]Get cached event id list failed, event:{}, ret:{}.", event_name, ret);
+        return;
+    }
+    if extra_data_ids.is_empty() {
+        return;
+    }
+    logi!("Drain cached events: event:{}, count:{}.", event_name, extra_data_ids.len());
+    let (mut drained, mut skipped, mut failed) = (0u32, 0u32, 0u32);
+    for extra_data_id in extra_data_ids {
+        // Claim only after a successful fetch: a failed fetch must leave
+        // the id unclaimed, otherwise the exactly-once claim degrades to
+        // zero-times within the TTL.
+        let (code, want) = match fetch_cached_event_data(extra_data_id) {
+            Ok(data) => data,
+            Err(e) => {
+                loge!("[FATAL]Drain cached event failed, id:{}, code:{}, msg:{}.", extra_data_id, e.code as u32, e.msg);
+                failed += 1;
+                continue;
+            },
+        };
+        if mark_extra_data_drained(extra_data_id) {
+            skipped += 1;
+            continue;
+        }
+        dispatch_cached_event(event_name, code, &want);
+        drained += 1;
+    }
+    if skipped > 0 || failed > 0 {
+        logi!("Drain summary: event:{}, done:{}, skipped:{}, failed:{}.", event_name, drained, skipped, failed);
+    }
+}
+
+/// Drain the samgr-cached common events at every SA start: recovers the
+/// events published while the SA was down or still loading.
+pub(crate) fn drain_cached_common_events() {
+    let _counter_user = AutoCounter::new();
+    logi!("Drain cached common events begin.");
+    for event_name in CACHED_EVENT_NAMES {
+        drain_one_cached_event(event_name);
+    }
+    logi!("Drain cached common events end.");
+}
+
 pub(crate) fn handle_common_event(reason: SystemAbilityOnDemandReason) {
     let is_common_event = reason.name != "load";
     let handle = ylong_runtime::spawn_blocking(move || process_common_event_async(reason));
     let task_manager = TaskManager::get_instance();
     task_manager.lock().unwrap().push_task(handle);
+    // Drain after the subscription is established (see
+    // cache-common-event-integration.md).
+    let drain_handle = ylong_runtime::spawn_blocking(drain_cached_common_events);
+    task_manager.lock().unwrap().push_task(drain_handle);
     if is_common_event {
         unload_sa_with_delay(DELAYED_UNLOAD_TIME_FOR_COMMON_EVENT_IN_SEC);
     } else {
@@ -459,5 +621,34 @@ mod tests {
         let mut want = cleared_want(false);
         want.remove(BUNDLE_NAME);
         assert!(UninstallDataClearedWant(&want).parse().is_err());
+    }
+
+    #[test]
+    fn test_mark_extra_data_drained_dedup() {
+        let id = 990001;
+        assert!(!mark_extra_data_drained(id));
+        assert!(mark_extra_data_drained(id));
+        assert!(!mark_extra_data_drained(id + 1));
+        assert!(mark_extra_data_drained(id + 1));
+    }
+
+    #[test]
+    fn test_read_extra_data_parcel() {
+        let mut parcel = MsgParcel::new();
+        assert!(parcel.write::<i32>(1).is_ok());
+        assert!(parcel.write::<i32>(42).is_ok());
+        assert!(parcel.write::<String>("event".to_string()).is_ok());
+        let want_json = String::from(r#"{"bundleName":"com.example.app"}"#);
+        assert!(parcel.write::<String>(want_json.clone()).is_ok());
+        let (code, read_json) = read_extra_data_parcel(&mut parcel).unwrap();
+        assert_eq!(code, 42);
+        assert_eq!(read_json, want_json);
+    }
+
+    #[test]
+    fn test_read_extra_data_parcel_null_flag() {
+        let mut parcel = MsgParcel::new();
+        assert!(parcel.write::<i32>(0).is_ok());
+        assert!(read_extra_data_parcel(&mut parcel).is_err());
     }
 }
