@@ -126,6 +126,15 @@ impl CallingInfo {
         self.app_identifier.as_ref()
     }
 
+    /// Check whether the two calling infos identify the same app, ignoring the
+    /// app identifier (BMS metadata for APPID migration, absent in events).
+    pub fn eq_ignore_app_identifier(&self, other: &CallingInfo) -> bool {
+        self.user_id == other.user_id
+            && self.owner_type == other.owner_type
+            && self.owner_info == other.owner_info
+            && self.group == other.group
+    }
+
     /// Get group (developer id + group id) of calling.
     pub fn group(&self) -> Option<Vec<u8>> {
         match &self.group {

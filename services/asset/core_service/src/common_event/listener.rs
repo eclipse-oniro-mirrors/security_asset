@@ -171,7 +171,8 @@ fn delete_on_package_removed(calling_info: &CallingInfo) -> Result<DataExist> {
 
 fn clear_cryptos(calling_info: &CallingInfo) {
     let crypto_manager = CryptoManager::get_instance();
-    crypto_manager.lock().unwrap().remove_by_calling_info(calling_info);
+    let removed_count = crypto_manager.lock().unwrap().remove_by_calling_info(calling_info);
+    logi!("Clear cryptos on package removed, removed count:[{}].", removed_count);
 }
 
 fn construct_calling_infos(
