@@ -20,7 +20,8 @@ mod permission_check;
 mod operation_add_common;
 
 pub use argument_check::{
-    check_group_validity, check_required_tags, check_tag_validity, check_value_validity, MAX_LABEL_SIZE,
+    check_group_validity, check_required_tags, check_tag_validity, check_user_id_attr,
+    check_value_validity, MAX_LABEL_SIZE,
 };
 pub use permission_check::check_system_permission;
 pub use operation_add_common::*;
